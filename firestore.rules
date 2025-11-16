@@ -61,5 +61,15 @@ service cloud.firestore {
       // Admins can update application status
       allow update: if isAdmin();
     }
+    
+    // Events collection - career events
+    match /events/{eventId} {
+      // Anyone can read active events (public events page)
+      allow read: if resource.data.status == 'active' || isAuthenticated();
+      // Only admins/career office can create, update, delete events
+      allow create: if isAdmin();
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+    }
   }
 }

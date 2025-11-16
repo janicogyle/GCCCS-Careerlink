@@ -14,7 +14,13 @@ export default function ApplicationsPage() {
     let mounted = true;
     fetch('/api/applications')
       .then(r => r.json())
-      .then(data => { if (mounted) setApplications(data || []); })
+      .then(data => { 
+        if (mounted) {
+          // Handle both array and object responses
+          const apps = Array.isArray(data) ? data : (data?.data || []);
+          setApplications(apps);
+        }
+      })
       .catch(() => {});
     return () => { mounted = false };
   }, []);

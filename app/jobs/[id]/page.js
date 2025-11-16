@@ -17,9 +17,10 @@ export default function JobDetail({ params }) {
     setLoading(true);
     fetch('/api/jobs')
       .then((r) => r.json())
-      .then((data) => {
+      .then((response) => {
         if (!mounted) return;
-        const found = data.find((j) => String(j.id) === String(id));
+        const data = response.jobs || response.data || response;
+        const found = (Array.isArray(data) ? data : []).find((j) => String(j.id) === String(id));
         if (!found) {
           setError('Job not found');
         } else {

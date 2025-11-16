@@ -1,6 +1,8 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { collection, query, orderBy, onSnapshot } from 'firebase/firestore';
+import { firebaseDb } from '@/lib/firebaseClient';
 import DashboardLayout from '@/components/Dashboard/DashboardLayout';
 import styles from './jobs.module.css';
 import Toast from '@/components/UI/Toast/Toast';
@@ -19,6 +21,7 @@ export default function CareerOfficeJobs() {
   const [isAddingJob, setIsAddingJob] = useState(true);
   const [isEditingJob, setIsEditingJob] = useState(false);
   const [applicationsList, setApplicationsList] = useState([]);
+  const [loading, setLoading] = useState(true);
   // Form state for add/edit
   const [formState, setFormState] = useState({
     title: '', company: '', location: '', type: 'Full-time', salary: '', deadline: '', description: '', requirements: '', featured: false, status: 'Draft'
@@ -27,22 +30,54 @@ export default function CareerOfficeJobs() {
   const [formLoading, setFormLoading] = useState(false);
   const [formSuccess, setFormSuccess] = useState('');
 
+  // Real-time listener for jobs from Firestore
   useEffect(() => {
-    let mounted = true;
-    fetch('/api/jobs')
-      .then(r => r.json())
-      .then(data => { if (!mounted) return; setJobs(data); })
-      .catch(() => {});
-    return () => { mounted = false };
+    if (!firebaseDb) {
+      setLoading(false);
+      return;
+    }
+    
+    const jobsQuery = query(
+      collection(firebaseDb, 'jobs'),
+      orderBy('createdAt', 'desc')
+    );
+    
+    const unsubscribe = onSnapshot(jobsQuery, (snapshot) => {
+      const jobsData = snapshot.docs.map(doc => ({
+        id: doc.id,
+        ...doc.data(),
+        applications: doc.data().applications || 0
+      }));
+      setJobs(jobsData);
+      setLoading(false);
+    }, (error) => {
+      console.error('Error fetching jobs:', error);
+      setLoading(false);
+    });
+    
+    return () => unsubscribe();
   }, []);
 
+  // Real-time listener for applications from Firestore
   useEffect(() => {
-    let mounted = true;
-    fetch('/api/applications')
-      .then(r => r.json())
-      .then(data => { if (!mounted) return; setApplicationsList(data); })
-      .catch(() => {});
-    return () => { mounted = false };
+    if (!firebaseDb) return;
+    
+    const appsQuery = query(
+      collection(firebaseDb, 'applications'),
+      orderBy('createdAt', 'desc')
+    );
+    
+    const unsubscribe = onSnapshot(appsQuery, (snapshot) => {
+      const appsData = snapshot.docs.map(doc => ({
+        id: doc.id,
+        ...doc.data()
+      }));
+      setApplicationsList(appsData);
+    }, (error) => {
+      console.error('Error fetching applications:', error);
+    });
+    
+    return () => unsubscribe();
   }, []);
 
   // Handle add new job - quick POST of a minimal example job for admin convenience

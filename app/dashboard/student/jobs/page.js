@@ -1,28 +1,48 @@
 'use client';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { collection, query, where, orderBy, onSnapshot } from 'firebase/firestore';
+import { firebaseDb } from '../../../../lib/firebaseClient';
 import Link from 'next/link';
 import DashboardLayout from '../../../../components/Dashboard/DashboardLayout';
 import Card from '../../../../components/UI/Card/Card';
 import Button from '../../../../components/UI/Button/Button';
 import FormInput from '../../../../components/UI/FormInput/FormInput';
 import styles from './jobs.module.css';
-import { useEffect } from 'react';
 
 export default function JobsPage() {
-  // Use shared jobs posted by career-office; adapt field names where necessary
-  // Map shared `posted` -> `postedDate` to match this page's expectations
   const [jobs, setJobs] = useState([]);
+  const [loading, setLoading] = useState(true);
 
+  // Real-time listener for jobs from Firestore
   useEffect(() => {
-    let mounted = true;
-    fetch('/api/jobs')
-      .then(r => r.json())
-      .then(data => {
-        if (!mounted) return;
-        setJobs(data.map(j => ({ ...j, postedDate: j.posted || j.postedDate || '' })));
-      })
-      .catch(() => {});
-    return () => { mounted = false };
+    if (!firebaseDb) {
+      setLoading(false);
+      return;
+    }
+    
+    const jobsQuery = query(
+      collection(firebaseDb, 'jobs'),
+      where('status', '==', 'Active'),
+      orderBy('createdAt', 'desc')
+    );
+    
+    const unsubscribe = onSnapshot(jobsQuery, (snapshot) => {
+      const jobsData = snapshot.docs.map(doc => ({
+        id: doc.id,
+        ...doc.data(),
+        postedDate: doc.data().posted || doc.data().createdAt?.split('T')[0] || '',
+        requirements: Array.isArray(doc.data().requirements) 
+          ? doc.data().requirements 
+          : (doc.data().requirements ? [doc.data().requirements] : [])
+      }));
+      setJobs(jobsData);
+      setLoading(false);
+    }, (error) => {
+      console.error('Error fetching jobs:', error);
+      setLoading(false);
+    });
+    
+    return () => unsubscribe();
   }, []);
 
   const [searchTerm, setSearchTerm] = useState('');

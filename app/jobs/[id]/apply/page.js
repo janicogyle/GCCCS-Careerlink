@@ -19,7 +19,7 @@ export default function JobApply({ params }) {
     let mounted = true;
     fetch('/api/jobs')
       .then(r => r.json())
-      .then(data => { if (!mounted) return; const found = data.find(j => String(j.id) === String(id)); if (found) { setJobTitle(found.title); setCompany(found.company || ''); } })
+      .then(response => { if (!mounted) return; const data = response.jobs || response.data || response; const found = (Array.isArray(data) ? data : []).find(j => String(j.id) === String(id)); if (found) { setJobTitle(found.title); setCompany(found.company || ''); } })
       .catch(() => {});
     return () => { mounted = false };
   }, [id]);

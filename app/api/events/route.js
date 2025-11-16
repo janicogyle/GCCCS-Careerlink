@@ -1,71 +1,63 @@
 import { NextResponse } from 'next/server';
+import { adminDb } from '../../../lib/firebaseAdmin';
+import { z } from 'zod';
 
-// Mock database - In a real app, this would be your database
-let eventsDatabase = [
-  {
-    id: 1,
-    title: 'Tech Career Fair 2024',
-    organizer: 'University Career Center',
-    date: '2024-03-15',
-    time: '10:00 AM - 4:00 PM',
-    location: 'University Main Hall',
-    type: 'Career Fair',
-    description: 'Connect with over 50 tech companies looking to hire for internships and full-time positions. Bring your resume and dress professionally.',
-    image: '/images/events/career-fair.jpg',
-    status: 'active',
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-  {
-    id: 2,
-    title: 'Resume Workshop',
-    organizer: 'Career Development Office',
-    date: '2024-03-05',
-    time: '2:00 PM - 4:00 PM',
-    location: 'Online (Zoom)',
-    type: 'Workshop',
-    description: 'Learn how to craft a standout resume that will get you noticed by recruiters. This workshop will cover formatting, content, and tailoring your resume for specific roles.',
-    image: '/images/events/resume-workshop.jpg',
-    status: 'active',
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-  {
-    id: 3,
-    title: 'Interview Skills Masterclass',
-    organizer: 'Career Development Office',
-    date: '2024-03-10',
-    time: '1:00 PM - 3:30 PM',
-    location: 'Business Building, Room 305',
-    type: 'Workshop',
-    description: 'Prepare for technical and behavioral interviews with this comprehensive masterclass. Practice answering common questions and receive feedback from industry professionals.',
-    image: '/images/events/interview-skills.jpg',
-    status: 'active',
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-];
+// Validation schema for event creation
+const createEventSchema = z.object({
+  title: z.string().min(1).max(200),
+  organizer: z.string().min(1).max(200),
+  date: z.string().min(1),
+  time: z.string().optional(),
+  startTime: z.string().optional(),
+  endTime: z.string().optional(),
+  location: z.string().min(1).max(200),
+  type: z.string().min(1),
+  description: z.string().min(1),
+  image: z.string().optional(),
+  status: z.enum(['active', 'inactive', 'cancelled', 'Draft', 'Upcoming', 'Ongoing', 'Completed', 'Cancelled']).optional(),
+  capacity: z.number().optional(),
+  registrations: z.number().optional(),
+  featured: z.boolean().optional(),
+});
 
-// GET - Fetch all events
+// GET - Fetch all events from Firestore
 export async function GET(request) {
   try {
     const { searchParams } = new URL(request.url);
     const status = searchParams.get('status');
+    const limit = Math.min(parseInt(searchParams.get('limit') || '50'), 100);
+    const cursor = searchParams.get('cursor');
     
-    let filteredEvents = eventsDatabase;
+    let query = adminDb.collection('events').orderBy('date', 'desc');
     
     // Filter by status if provided
     if (status) {
-      filteredEvents = eventsDatabase.filter(event => event.status === status);
+      query = adminDb.collection('events').where('status', '==', status).orderBy('date', 'desc');
     }
     
-    // Sort by date (newest first)
-    filteredEvents.sort((a, b) => new Date(b.date) - new Date(a.date));
+    // Apply cursor for pagination
+    if (cursor) {
+      const cursorDoc = await adminDb.collection('events').doc(cursor).get();
+      if (cursorDoc.exists) {
+        query = query.startAfter(cursorDoc);
+      }
+    }
+    
+    const snapshot = await query.limit(limit + 1).get();
+    const hasMore = snapshot.docs.length > limit;
+    const events = snapshot.docs.slice(0, limit).map(d => ({ 
+      id: d.id, 
+      ...d.data() 
+    }));
+    
+    const nextCursor = hasMore ? snapshot.docs[limit - 1].id : null;
     
     return NextResponse.json({
       success: true,
-      data: filteredEvents,
-      total: filteredEvents.length
+      data: events,
+      total: events.length,
+      nextCursor,
+      hasMore
     });
   } catch (error) {
     console.error('Error fetching events:', error);
@@ -81,34 +73,38 @@ export async function POST(request) {
   try {
     const body = await request.json();
     
-    // Validate required fields
-    const requiredFields = ['title', 'organizer', 'date', 'time', 'location', 'type', 'description'];
-    for (const field of requiredFields) {
-      if (!body[field]) {
-        return NextResponse.json(
-          { success: false, error: `${field} is required` },
-          { status: 400 }
-        );
-      }
-    }
+    // Validate input
+    const validatedData = createEventSchema.parse(body);
     
-    // Create new event
+    // Use Firestore auto-generated ID
+    const docRef = adminDb.collection('events').doc();
+    const now = new Date().toISOString();
+    
     const newEvent = {
-      id: Math.max(...eventsDatabase.map(e => e.id), 0) + 1,
-      ...body,
-      status: body.status || 'active',
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
+      ...validatedData,
+      status: validatedData.status || 'active',
+      featured: validatedData.featured || false,
+      capacity: validatedData.capacity || 0,
+      registrations: validatedData.registrations || 0,
+      createdAt: now,
+      updatedAt: now,
     };
     
-    eventsDatabase.push(newEvent);
+    await docRef.set(newEvent);
     
     return NextResponse.json({
       success: true,
-      data: newEvent,
+      data: { id: docRef.id, ...newEvent },
       message: 'Event created successfully'
     }, { status: 201 });
   } catch (error) {
+    if (error instanceof z.ZodError) {
+      return NextResponse.json({
+        success: false,
+        error: 'Validation failed',
+        details: error.errors
+      }, { status: 400 });
+    }
     console.error('Error creating event:', error);
     return NextResponse.json(
       { success: false, error: 'Failed to create event' },
@@ -130,9 +126,10 @@ export async function PUT(request) {
       );
     }
     
-    const eventIndex = eventsDatabase.findIndex(event => event.id === parseInt(id));
+    const docRef = adminDb.collection('events').doc(id);
+    const doc = await docRef.get();
     
-    if (eventIndex === -1) {
+    if (!doc.exists) {
       return NextResponse.json(
         { success: false, error: 'Event not found' },
         { status: 404 }
@@ -140,15 +137,16 @@ export async function PUT(request) {
     }
     
     // Update event
-    eventsDatabase[eventIndex] = {
-      ...eventsDatabase[eventIndex],
+    const updatedEvent = {
       ...updateData,
       updatedAt: new Date().toISOString(),
     };
     
+    await docRef.update(updatedEvent);
+    
     return NextResponse.json({
       success: true,
-      data: eventsDatabase[eventIndex],
+      data: { id, ...doc.data(), ...updatedEvent },
       message: 'Event updated successfully'
     });
   } catch (error) {
@@ -173,21 +171,22 @@ export async function DELETE(request) {
       );
     }
     
-    const eventIndex = eventsDatabase.findIndex(event => event.id === parseInt(id));
+    const docRef = adminDb.collection('events').doc(id);
+    const doc = await docRef.get();
     
-    if (eventIndex === -1) {
+    if (!doc.exists) {
       return NextResponse.json(
         { success: false, error: 'Event not found' },
         { status: 404 }
       );
     }
     
-    // Remove event from database
-    const deletedEvent = eventsDatabase.splice(eventIndex, 1)[0];
+    // Delete event
+    await docRef.delete();
     
     return NextResponse.json({
       success: true,
-      data: deletedEvent,
+      data: { id, ...doc.data() },
       message: 'Event deleted successfully'
     });
   } catch (error) {

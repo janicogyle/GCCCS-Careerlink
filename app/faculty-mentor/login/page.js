@@ -68,7 +68,21 @@ export default function FacultyMentorLogin() {
       const data = await response.json();
 
       if (data.user?.role === 'faculty-mentor') {
-        router.push('/dashboard/faculty-mentor/ojt');
+        // Check if account is approved
+        if (data.user?.accountStatus === 'pending') {
+          setErrors({ 
+            general: 'Your account is pending approval from the Career Office. You will be notified via email once approved.' 
+          });
+          await firebaseAuth.signOut();
+        } else if (data.user?.accountStatus === 'rejected') {
+          setErrors({ 
+            general: 'Your account registration was not approved. Please contact the Career Office for more information.' 
+          });
+          await firebaseAuth.signOut();
+        } else {
+          // Account is approved or has no status (legacy accounts)
+          router.push('/dashboard/faculty-mentor/ojt');
+        }
       } else {
         setErrors({ general: 'Access denied. Faculty mentor credentials required.' });
         await firebaseAuth.signOut();

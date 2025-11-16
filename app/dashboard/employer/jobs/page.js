@@ -49,8 +49,9 @@ export default function EmployerJobs() {
       if (!response.ok) {
         throw new Error('Failed to fetch jobs');
       }
-      const data = await response.json();
-      setJobs(data);
+      const result = await response.json();
+      const data = result.jobs || result.data || result;
+      setJobs(Array.isArray(data) ? data : []);
     } catch (err) {
       console.error('Error fetching jobs:', err);
       setError(err.message);

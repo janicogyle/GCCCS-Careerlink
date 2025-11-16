@@ -61,8 +61,9 @@ export default function EmployerDashboard() {
       if (!response.ok) {
         throw new Error('Failed to fetch jobs');
       }
-      const data = await response.json();
-      setJobs(data);
+      const result = await response.json();
+      const data = result.jobs || result.data || result;
+      setJobs(Array.isArray(data) ? data : []);
       
       // Update stats based on fetched jobs
       const activeJobs = data.filter(job => job.status === 'Active');

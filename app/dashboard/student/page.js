@@ -1,5 +1,7 @@
 'use client';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { collection, query, where, orderBy, limit, onSnapshot } from 'firebase/firestore';
+import { firebaseDb } from '../../../lib/firebaseClient';
 import Link from 'next/link';
 import DashboardLayout from '../../../components/Dashboard/DashboardLayout';
 import Card from '../../../components/UI/Card/Card';
@@ -7,22 +9,86 @@ import Button from '../../../components/UI/Button/Button';
 import styles from './student-dashboard.module.css';
 
 export default function StudentDashboard() {
-  // Mock data for dashboard
-  const recentJobs = [
-    { id: 1, title: 'Frontend Developer', company: 'Tech Solutions Inc.', location: 'Remote', postedDate: '2023-06-15' },
-    { id: 2, title: 'UX Designer', company: 'Creative Designs', location: 'New York', postedDate: '2023-06-14' },
-    { id: 3, title: 'Data Analyst', company: 'Data Insights', location: 'Chicago', postedDate: '2023-06-13' },
-  ];
+  // Real-time data from Firestore
+  const [recentJobs, setRecentJobs] = useState([]);
+  const [upcomingEvents, setUpcomingEvents] = useState([]);
+  const [applications, setApplications] = useState([]);
+  const [loading, setLoading] = useState(true);
 
-  const upcomingEvents = [
-    { id: 1, title: 'Tech Career Fair', date: '2023-06-25', time: '10:00 AM - 4:00 PM', location: 'Main Campus' },
-    { id: 2, title: 'Resume Workshop', date: '2023-06-28', time: '2:00 PM - 3:30 PM', location: 'Online' },
-  ];
+  // Fetch recent jobs with real-time updates
+  useEffect(() => {
+    if (!firebaseDb) return;
+    
+    const jobsQuery = query(
+      collection(firebaseDb, 'jobs'),
+      where('status', '==', 'Active'),
+      orderBy('createdAt', 'desc'),
+      limit(3)
+    );
+    
+    const unsubscribe = onSnapshot(jobsQuery, (snapshot) => {
+      const jobsData = snapshot.docs.map(doc => ({
+        id: doc.id,
+        ...doc.data(),
+        postedDate: doc.data().posted || doc.data().createdAt?.split('T')[0] || ''
+      }));
+      setRecentJobs(jobsData);
+    }, (error) => {
+      console.error('Error fetching jobs:', error);
+    });
+    
+    return () => unsubscribe();
+  }, []);
 
-  const applications = [
-    { id: 1, jobTitle: 'Web Developer', company: 'WebTech Inc.', status: 'Applied', date: '2023-06-10' },
-    { id: 2, jobTitle: 'Software Engineer', company: 'SoftSolutions', status: 'Interview', date: '2023-06-05' },
-  ];
+  // Fetch upcoming events with real-time updates
+  useEffect(() => {
+    if (!firebaseDb) return;
+    
+    const eventsQuery = query(
+      collection(firebaseDb, 'events'),
+      where('status', '==', 'active'),
+      orderBy('date', 'asc'),
+      limit(2)
+    );
+    
+    const unsubscribe = onSnapshot(eventsQuery, (snapshot) => {
+      const eventsData = snapshot.docs.map(doc => ({
+        id: doc.id,
+        ...doc.data()
+      }));
+      setUpcomingEvents(eventsData);
+    }, (error) => {
+      console.error('Error fetching events:', error);
+    });
+    
+    return () => unsubscribe();
+  }, []);
+
+  // Fetch applications with real-time updates
+  useEffect(() => {
+    if (!firebaseDb) return;
+    
+    const appsQuery = query(
+      collection(firebaseDb, 'applications'),
+      orderBy('createdAt', 'desc'),
+      limit(2)
+    );
+    
+    const unsubscribe = onSnapshot(appsQuery, (snapshot) => {
+      const appsData = snapshot.docs.map(doc => ({
+        id: doc.id,
+        ...doc.data(),
+        date: doc.data().createdAt?.split('T')[0] || ''
+      }));
+      setApplications(appsData);
+      setLoading(false);
+    }, (error) => {
+      console.error('Error fetching applications:', error);
+      setLoading(false);
+    });
+    
+    return () => unsubscribe();
+  }, []);
 
   const careerTips = [
     { id: 1, title: 'How to Ace Your Technical Interview', category: 'Interviews' },

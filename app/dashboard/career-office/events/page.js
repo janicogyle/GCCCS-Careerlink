@@ -1,100 +1,44 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { collection, query, orderBy, onSnapshot } from 'firebase/firestore';
+import { firebaseDb } from '@/lib/firebaseClient';
 import DashboardLayout from '@/components/Dashboard/DashboardLayout';
 import styles from './events.module.css';
 
 export default function CareerOfficeEvents() {
-  // Mock data for events
-  const initialEvents = [
-    {
-      id: 1,
-      title: 'Fall Career Fair',
-      description: 'Annual career fair connecting students with top employers across various industries.',
-      location: 'Student Center, Main Hall',
-      date: '2023-11-15',
-      startTime: '10:00 AM',
-      endTime: '4:00 PM',
-      type: 'Career Fair',
-      status: 'Upcoming',
-      capacity: 500,
-      registrations: 320,
-      featured: true
-    },
-    {
-      id: 2,
-      title: 'Resume Workshop',
-      description: 'Learn how to create an effective resume that stands out to employers.',
-      location: 'Online (Zoom)',
-      date: '2023-11-05',
-      startTime: '2:00 PM',
-      endTime: '3:30 PM',
-      type: 'Workshop',
-      status: 'Upcoming',
-      capacity: 100,
-      registrations: 45,
-      featured: false
-    },
-    {
-      id: 3,
-      title: 'Tech Industry Panel',
-      description: 'Panel discussion with industry professionals about careers in technology.',
-      location: 'Engineering Building, Room 305',
-      date: '2023-11-10',
-      startTime: '3:00 PM',
-      endTime: '5:00 PM',
-      type: 'Panel',
-      status: 'Upcoming',
-      capacity: 150,
-      registrations: 87,
-      featured: true
-    },
-    {
-      id: 4,
-      title: 'Interview Skills Workshop',
-      description: 'Practice and improve your interviewing skills with HR professionals.',
-      location: 'Business Building, Room 210',
-      date: '2023-10-25',
-      startTime: '1:00 PM',
-      endTime: '3:00 PM',
-      type: 'Workshop',
-      status: 'Completed',
-      capacity: 50,
-      registrations: 50,
-      featured: false
-    },
-    {
-      id: 5,
-      title: 'Networking Mixer',
-      description: 'Casual networking event with alumni and industry professionals.',
-      location: 'Student Center, Lounge Area',
-      date: '2023-12-01',
-      startTime: '5:30 PM',
-      endTime: '7:30 PM',
-      type: 'Networking',
-      status: 'Upcoming',
-      capacity: 100,
-      registrations: 35,
-      featured: true
-    },
-    {
-      id: 6,
-      title: 'Graduate School Fair',
-      description: 'Meet representatives from graduate programs across the country.',
-      location: 'Library, Conference Center',
-      date: '2023-12-05',
-      startTime: '11:00 AM',
-      endTime: '3:00 PM',
-      type: 'Fair',
-      status: 'Draft',
-      capacity: 300,
-      registrations: 0,
-      featured: false
+  // Real-time events from Firestore
+  const [events, setEvents] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  // Real-time listener for events
+  useEffect(() => {
+    if (!firebaseDb) {
+      setLoading(false);
+      return;
     }
-  ];
+    
+    const eventsQuery = query(
+      collection(firebaseDb, 'events'),
+      orderBy('date', 'desc')
+    );
+    
+    const unsubscribe = onSnapshot(eventsQuery, (snapshot) => {
+      const eventsData = snapshot.docs.map(doc => ({
+        id: doc.id,
+        ...doc.data()
+      }));
+      setEvents(eventsData);
+      setLoading(false);
+    }, (error) => {
+      console.error('Error fetching events:', error);
+      setLoading(false);
+    });
+    
+    return () => unsubscribe();
+  }, []);
 
   // State
-  const [events, setEvents] = useState(initialEvents);
   const [searchTerm, setSearchTerm] = useState('');
   const [filters, setFilters] = useState({
     status: 'all',

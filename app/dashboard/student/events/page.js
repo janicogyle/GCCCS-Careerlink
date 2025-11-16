@@ -1,77 +1,44 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { collection, query, where, orderBy, onSnapshot } from 'firebase/firestore';
+import { firebaseDb } from '@/lib/firebaseClient';
 import DashboardLayout from '@/components/Dashboard/DashboardLayout';
 import styles from './events.module.css';
 
 export default function EventsPage() {
-  // Mock data for events
-  const [events, setEvents] = useState([
-    {
-      id: 1,
-      title: 'Tech Career Fair 2023',
-      organizer: 'University Career Center',
-      date: '2023-11-15',
-      time: '10:00 AM - 4:00 PM',
-      location: 'University Main Hall',
-      type: 'Career Fair',
-      description: 'Connect with over 50 tech companies looking to hire for internships and full-time positions. Bring your resume and dress professionally.',
-      companies: ['Google', 'Microsoft', 'Amazon', 'IBM', 'Oracle', 'Adobe'],
-      image: '/images/events/career-fair.jpg',
-      isRegistered: true,
-    },
-    {
-      id: 2,
-      title: 'Resume Workshop',
-      organizer: 'Career Development Office',
-      date: '2023-11-05',
-      time: '2:00 PM - 4:00 PM',
-      location: 'Online (Zoom)',
-      type: 'Workshop',
-      description: 'Learn how to craft a standout resume that will get you noticed by recruiters. This workshop will cover formatting, content, and tailoring your resume for specific roles.',
-      presenter: 'Sarah Johnson, Senior Career Advisor',
-      image: '/images/events/resume-workshop.jpg',
-      isRegistered: false,
-    },
-    {
-      id: 3,
-      title: 'Interview Skills Masterclass',
-      organizer: 'Career Development Office',
-      date: '2023-11-10',
-      time: '1:00 PM - 3:30 PM',
-      location: 'Business Building, Room 305',
-      type: 'Workshop',
-      description: 'Prepare for technical and behavioral interviews with this comprehensive masterclass. Practice answering common questions and receive feedback from industry professionals.',
-      presenter: 'Michael Chen, HR Director at TechCorp',
-      image: '/images/events/interview-skills.jpg',
-      isRegistered: false,
-    },
-    {
-      id: 4,
-      title: 'Networking Night: Tech Edition',
-      organizer: 'Alumni Association',
-      date: '2023-11-20',
-      time: '6:00 PM - 8:30 PM',
-      location: 'Downtown Convention Center',
-      type: 'Networking',
-      description: 'Meet and connect with alumni working in various tech roles. This is a great opportunity to build your professional network and learn about different career paths.',
-      image: '/images/events/networking.jpg',
-      isRegistered: true,
-    },
-    {
-      id: 5,
-      title: 'Industry Panel: Future of AI',
-      organizer: 'Computer Science Department',
-      date: '2023-12-01',
-      time: '5:00 PM - 7:00 PM',
-      location: 'Science Building Auditorium',
-      type: 'Panel Discussion',
-      description: 'Join us for an insightful discussion on the future of AI and its impact on various industries. Panelists include leading researchers and industry professionals.',
-      panelists: ['Dr. Emily Rodriguez, AI Research Lead', 'David Park, ML Engineer at DeepMind', 'Lisa Wong, Ethics in AI Advocate'],
-      image: '/images/events/ai-panel.jpg',
-      isRegistered: false,
-    },
-  ]);
+  // Real-time events from Firestore
+  const [events, setEvents] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  // Real-time listener for events
+  useEffect(() => {
+    if (!firebaseDb) {
+      setLoading(false);
+      return;
+    }
+    
+    const eventsQuery = query(
+      collection(firebaseDb, 'events'),
+      where('status', '==', 'active'),
+      orderBy('date', 'asc')
+    );
+    
+    const unsubscribe = onSnapshot(eventsQuery, (snapshot) => {
+      const eventsData = snapshot.docs.map(doc => ({
+        id: doc.id,
+        ...doc.data(),
+        isRegistered: false // TODO: Check if user is registered
+      }));
+      setEvents(eventsData);
+      setLoading(false);
+    }, (error) => {
+      console.error('Error fetching events:', error);
+      setLoading(false);
+    });
+    
+    return () => unsubscribe();
+  }, []);
 
   // Filter states
   const [typeFilter, setTypeFilter] = useState('All');
