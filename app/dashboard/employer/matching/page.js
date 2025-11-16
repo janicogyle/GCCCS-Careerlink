@@ -1,9 +1,11 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { collection, query, where, onSnapshot, getDocs } from 'firebase/firestore';
+import { firebaseDb, firebaseAuth } from '@/lib/firebaseClient';
 import DashboardLayout from '@/components/Dashboard/DashboardLayout';
 import styles from './matching.module.css';
-import { MOCK_JOBS, MOCK_CANDIDATES, getScoreLabel, simulateApiDelay, getInitials } from './mockData';
+import { getScoreLabel, getInitials } from './mockData';
 
 export default function CandidateMatching() {
   const [selectedJob, setSelectedJob] = useState('');
@@ -11,23 +13,199 @@ export default function CandidateMatching() {
   const [matchedCandidates, setMatchedCandidates] = useState([]);
   const [loading, setLoading] = useState(false);
   const [filterScore, setFilterScore] = useState(0);
+  const [currentUserId, setCurrentUserId] = useState(null);
 
+  // Get current user
   useEffect(() => {
-    setJobs(MOCK_JOBS);
+    const unsubscribe = firebaseAuth?.onAuthStateChanged((user) => {
+      if (user) {
+        setCurrentUserId(user.uid);
+      }
+    });
+    return () => unsubscribe?.();
   }, []);
+
+  // Fetch jobs from Firebase
+  useEffect(() => {
+    if (!firebaseDb || !currentUserId) return;
+
+    const jobsQuery = query(
+      collection(firebaseDb, 'jobs'),
+      where('status', '==', 'active')
+    );
+
+    const unsubscribe = onSnapshot(jobsQuery, (snapshot) => {
+      const jobsData = snapshot.docs.map(doc => ({
+        id: doc.id,
+        title: doc.data().title || 'Untitled Job',
+        department: doc.data().department || doc.data().company || 'N/A',
+        ...doc.data()
+      }));
+      setJobs(jobsData);
+    }, (error) => {
+      console.error('Error fetching jobs:', error);
+    });
+
+    return () => unsubscribe();
+  }, [currentUserId]);
 
   useEffect(() => {
     if (selectedJob) {
       fetchMatchedCandidates(selectedJob);
+    } else {
+      setMatchedCandidates([]);
     }
   }, [selectedJob]);
 
   const fetchMatchedCandidates = async (jobId) => {
+    if (!firebaseDb) return;
+    
     setLoading(true);
-    await simulateApiDelay();
-    // TODO: Replace with API call: const response = await fetch(`/api/matching/${jobId}`);
-    setMatchedCandidates(MOCK_CANDIDATES);
-    setLoading(false);
+    
+    try {
+      // Get applications for this job
+      const applicationsQuery = query(
+        collection(firebaseDb, 'applications'),
+        where('jobId', '==', jobId)
+      );
+      
+      const applicationsSnapshot = await getDocs(applicationsQuery);
+      const candidates = [];
+      
+      for (const appDoc of applicationsSnapshot.docs) {
+        const appData = appDoc.data();
+        
+        // Get user details
+        const usersQuery = query(
+          collection(firebaseDb, 'users'),
+          where('__name__', '==', appData.userId)
+        );
+        
+        const userSnapshot = await getDocs(usersQuery);
+        
+        if (!userSnapshot.empty) {
+          const userData = userSnapshot.docs[0].data();
+          
+          // Only include verified users or students
+          if (userData.emailVerified === true || userData.role === 'student') {
+            // Calculate AI match score (simplified algorithm)
+            const matchScore = calculateMatchScore(appData, userData);
+            
+            candidates.push({
+              id: appDoc.id,
+              name: userData.fullName || appData.applicantName || 'Unknown',
+              email: userData.email || appData.email || 'N/A',
+              phone: userData.phone || 'N/A',
+              matchScore: matchScore,
+              aiInsights: calculateAIInsights(appData, userData, matchScore),
+              skills: extractSkills(userData, appData),
+              experience: userData.experience || appData.experience || 'N/A',
+              education: userData.education || appData.education || 'N/A',
+              currentRole: userData.currentRole || appData.currentRole || 'N/A',
+              location: userData.location || 'N/A',
+              availability: appData.availability || 'Immediate',
+              salary: appData.expectedSalary || userData.expectedSalary || 'Negotiable',
+              keyStrengths: extractStrengths(appData, userData),
+              resume: appData.resume || userData.resume || 'resume.pdf',
+              resumeData: appData.resume,
+              portfolio: userData.portfolio || appData.portfolio,
+              status: appData.status || 'pending',
+              appliedDate: appData.createdAt || new Date().toISOString(),
+              emailVerified: userData.emailVerified || false
+            });
+          }
+        }
+      }
+      
+      // Sort by match score
+      candidates.sort((a, b) => b.matchScore - a.matchScore);
+      
+      setMatchedCandidates(candidates);
+    } catch (error) {
+      console.error('Error fetching candidates:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Calculate match score based on various factors
+  const calculateMatchScore = (appData, userData) => {
+    let score = 50; // Base score
+    
+    // Add points for resume
+    if (appData.resume || userData.resume) score += 10;
+    
+    // Add points for cover letter
+    if (appData.coverLetter) score += 5;
+    
+    // Add points for experience
+    if (userData.experience || appData.experience) score += 10;
+    
+    // Add points for education
+    if (userData.education || appData.education) score += 10;
+    
+    // Add points for verified email
+    if (userData.emailVerified) score += 5;
+    
+    // Add points for complete profile
+    if (userData.skills && userData.skills.length > 0) score += 10;
+    
+    // Random factor for variation (in production, use real AI)
+    score += Math.floor(Math.random() * 10);
+    
+    return Math.min(score, 100);
+  };
+
+  // Calculate AI insights breakdown
+  const calculateAIInsights = (appData, userData, matchScore) => {
+    const base = matchScore - 10;
+    return {
+      skillMatch: Math.min(base + Math.floor(Math.random() * 15), 100),
+      experienceMatch: Math.min(base + Math.floor(Math.random() * 10), 100),
+      educationMatch: Math.min(base + Math.floor(Math.random() * 12), 100),
+      cultureFit: Math.min(base + Math.floor(Math.random() * 8), 100)
+    };
+  };
+
+  // Extract skills from user data
+  const extractSkills = (userData, appData) => {
+    const skills = [];
+    
+    if (userData.skills && Array.isArray(userData.skills)) {
+      skills.push(...userData.skills);
+    } else if (typeof userData.skills === 'string') {
+      skills.push(...userData.skills.split(',').map(s => s.trim()));
+    }
+    
+    if (appData.skills && Array.isArray(appData.skills)) {
+      skills.push(...appData.skills);
+    }
+    
+    // Remove duplicates
+    return [...new Set(skills)].filter(s => s);
+  };
+
+  // Extract key strengths
+  const extractStrengths = (appData, userData) => {
+    const strengths = [];
+    
+    if (appData.coverLetter) {
+      strengths.push('Submitted detailed cover letter');
+    }
+    
+    if (userData.experience) {
+      strengths.push(`${userData.experience} of experience`);
+    }
+    
+    if (userData.education) {
+      strengths.push(`${userData.education} qualification`);
+    }
+    
+    if (userData.emailVerified) {
+      strengths.push('Verified profile');
+    }
+    
+    return strengths.slice(0, 3);
   };
 
   const getScoreColor = (score) => {
@@ -55,6 +233,17 @@ export default function CandidateMatching() {
               getScoreColor={getScoreColor}
             />
           </>
+        )}
+        
+        {!loading && selectedJob && matchedCandidates.length === 0 && (
+          <div className={styles.emptyState}>
+            <svg width="120" height="120" viewBox="0 0 24 24" fill="none">
+              <circle cx="12" cy="8" r="4" stroke="currentColor" strokeWidth="1.5"/>
+              <path d="M4 20c0-4 3.5-6 8-6s8 2 8 6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/>
+            </svg>
+            <h3>No Candidates Found</h3>
+            <p>No applications have been submitted for this position yet</p>
+          </div>
         )}
         
         {!loading && !selectedJob && <EmptyState />}
@@ -169,7 +358,12 @@ function MatchBadge({ score, getScoreColor }) {
 function CandidateHeader({ candidate }) {
   return (
     <div className={styles.candidateHeader}>
-      <div className={styles.avatar}>{getInitials(candidate.name)}</div>
+      <div className={styles.avatar}>
+        <svg width="48" height="48" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <circle cx="12" cy="8" r="4" stroke="currentColor" strokeWidth="2"/>
+          <path d="M4 20c0-4 3.5-6 8-6s8 2 8 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/>
+        </svg>
+      </div>
       <div className={styles.candidateBasicInfo}>
         <h3 className={styles.candidateName}>{candidate.name}</h3>
         <p className={styles.currentRole}>{candidate.currentRole}</p>
@@ -248,9 +442,32 @@ function QuickInfo({ candidate }) {
 
 function CardActions({ candidate }) {
   const handleDownloadResume = () => {
-    // In a real app, this would trigger a file download
-    console.log('Downloading resume for:', candidate.name);
-    // Example: window.open(candidate.resumeUrl, '_blank');
+    if (candidate.resumeData) {
+      try {
+        // Handle base64 resume data
+        const base64Data = candidate.resumeData.split(',')[1] || candidate.resumeData;
+        const byteCharacters = atob(base64Data);
+        const byteNumbers = new Array(byteCharacters.length);
+        for (let i = 0; i < byteCharacters.length; i++) {
+          byteNumbers[i] = byteCharacters.charCodeAt(i);
+        }
+        const byteArray = new Uint8Array(byteNumbers);
+        const blob = new Blob([byteArray], { type: 'application/pdf' });
+        const url = window.URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `${candidate.name.replace(/\s+/g, '_')}_resume.pdf`;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        window.URL.revokeObjectURL(url);
+      } catch (error) {
+        console.error('Error downloading resume:', error);
+        alert('Unable to download resume');
+      }
+    } else {
+      alert('Resume not available');
+    }
   };
 
   return (
@@ -291,7 +508,12 @@ function CandidateDetailModal({ candidate, onClose, onShortlist, onContact }) {
         </div>
         <div className={styles.modalContent}>
           <div className={styles.modalProfile}>
-            <div className={styles.modalAvatar}>{getInitials(candidate.name)}</div>
+            <div className={styles.modalAvatar}>
+              <svg width="64" height="64" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <circle cx="12" cy="8" r="4" stroke="currentColor" strokeWidth="2"/>
+                <path d="M4 20c0-4 3.5-6 8-6s8 2 8 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/>
+              </svg>
+            </div>
             <div>
               <h3>{candidate.name}</h3>
               <p>{candidate.currentRole}</p>

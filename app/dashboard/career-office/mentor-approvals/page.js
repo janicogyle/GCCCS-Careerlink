@@ -37,16 +37,13 @@ export default function MentorApprovals() {
   const handleApprove = async (mentorId) => {
     setActionLoading(true);
     try {
-      const response = await fetch('/api/mentors/approvals', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mentorId, action: 'approve' })
+      const mentorRef = doc(firebaseDb, 'users', mentorId);
+      await updateDoc(mentorRef, {
+        accountStatus: 'approved',
+        approvedAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
       });
-
-      if (response.ok) {
-        await fetchMentors();
-        setSelectedMentor(null);
-      }
+      setSelectedMentor(null);
     } catch (error) {
       console.error('Error approving mentor:', error);
     } finally {
@@ -57,16 +54,13 @@ export default function MentorApprovals() {
   const handleReject = async (mentorId) => {
     setActionLoading(true);
     try {
-      const response = await fetch('/api/mentors/approvals', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mentorId, action: 'reject' })
+      const mentorRef = doc(firebaseDb, 'users', mentorId);
+      await updateDoc(mentorRef, {
+        accountStatus: 'rejected',
+        rejectedAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
       });
-
-      if (response.ok) {
-        await fetchMentors();
-        setSelectedMentor(null);
-      }
+      setSelectedMentor(null);
     } catch (error) {
       console.error('Error rejecting mentor:', error);
     } finally {
@@ -156,7 +150,10 @@ export default function MentorApprovals() {
                 <div key={mentor.id} className={styles.mentorCard}>
                   <div className={styles.mentorHeader}>
                     <div className={styles.mentorAvatar}>
-                      {mentor.firstName?.charAt(0)}{mentor.lastName?.charAt(0)}
+                      <svg width="40" height="40" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <circle cx="12" cy="8" r="4" stroke="currentColor" strokeWidth="2"/>
+                        <path d="M4 20c0-4 3.5-6 8-6s8 2 8 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/>
+                      </svg>
                     </div>
                     <div className={styles.mentorInfo}>
                       <h3 className={styles.mentorName}>

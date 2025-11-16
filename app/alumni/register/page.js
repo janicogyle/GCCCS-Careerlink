@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { createUserWithEmailAndPassword, updateProfile } from 'firebase/auth';
+import { createUserWithEmailAndPassword, updateProfile, sendEmailVerification } from 'firebase/auth';
 import { firebaseAuth } from '../../../lib/firebaseClient';
 import Link from 'next/link';
 import styles from './alumni-register.module.css';
@@ -22,6 +22,7 @@ export default function AlumniRegister() {
   });
 
   const [errors, setErrors] = useState({});
+  const [verificationSent, setVerificationSent] = useState(false);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -102,24 +103,101 @@ export default function AlumniRegister() {
         displayName: `${formData.firstName} ${formData.lastName}`,
       });
 
-      // TODO: Save additional alumni data to database
-      // (graduationYear, major, company, position)
+      // Send email verification
+      await sendEmailVerification(userCredential.user);
 
-      // Redirect to alumni dashboard
-      window.location.href = '/dashboard/alumni';
+      // Save additional alumni data to Firestore
+      const { firebaseDb } = await import('../../../lib/firebaseClient');
+      const { doc, setDoc } = await import('firebase/firestore');
+      
+      const userDocRef = doc(firebaseDb, 'users', userCredential.user.uid);
+      await setDoc(userDocRef, {
+        firstName: formData.firstName,
+        lastName: formData.lastName,
+        email: formData.email,
+        role: 'alumni',
+        graduationYear: formData.graduationYear,
+        major: formData.major,
+        currentCompany: formData.company || '',
+        currentPosition: formData.position || '',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        // Initialize other profile fields
+        phone: '',
+        location: '',
+        linkedIn: '',
+        website: '',
+        bio: '',
+        industry: '',
+        yearsOfExperience: '',
+        employmentType: 'Full-time',
+        skills: [],
+        achievements: [],
+        certifications: [],
+        awards: [],
+        publications: [],
+        availableForMentorship: true,
+        mentorshipAreas: [],
+        maxMentees: 3,
+        preferredMeetingFrequency: 'Bi-weekly',
+      });
+
+      // Show verification message instead of redirecting
+      setVerificationSent(true);
     } catch (error) {
       console.error('Registration error:', error);
+      
+      let errorMessage = 'Registration failed. Please try again.';
+      
       if (error.code === 'auth/email-already-in-use') {
-        setErrors({
-          submit: 'This email is already registered. Please login instead.',
-        });
-      } else {
-        setErrors({
-          submit: 'Registration failed. Please try again.',
-        });
+        errorMessage = 'This email is already registered. Please login instead.';
+      } else if (error.code === 'auth/invalid-email') {
+        errorMessage = 'Invalid email address format.';
+      } else if (error.code === 'auth/weak-password') {
+        errorMessage = 'Password is too weak. Please use a stronger password.';
+      } else if (error.code === 'auth/network-request-failed') {
+        errorMessage = 'Network error. Please check your internet connection.';
+      } else if (error.message) {
+        errorMessage = error.message;
       }
+      
+      setErrors({
+        submit: errorMessage,
+      });
     }
   };
+
+  // Show verification success message
+  if (verificationSent) {
+    return (
+      <div className={styles.registerPage}>
+        <div className={styles.registerContainer}>
+          <div className={styles.registerCard}>
+            <div className={styles.successMessage}>
+              <div className={styles.successIcon}>
+                <svg width="60" height="60" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
+                  <polyline points="22 4 12 14.01 9 11.01"/>
+                </svg>
+              </div>
+              <h1 className={styles.successTitle}>Verify Your Email</h1>
+              <p className={styles.successText}>
+                We've sent a verification email to <strong>{formData.email}</strong>
+              </p>
+              <p className={styles.successText}>
+                Please check your inbox and click the verification link to activate your account.
+              </p>
+              <div className={styles.successActions}>
+                <Link href="/alumni/login">
+                  <Button variant="primary">Go to Login</Button>
+                </Link>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={styles.registerPage}>

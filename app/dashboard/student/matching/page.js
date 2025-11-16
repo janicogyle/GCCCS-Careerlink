@@ -101,7 +101,7 @@ export default function StudentMatchingPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          jobId: Number(job.id),
+          jobId: String(job.id),
           jobTitle: job.title,
           company: job.company || '',
           status: 'Applied',

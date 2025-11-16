@@ -14,6 +14,7 @@ export default function FacultyMentorLogin() {
   });
   const [errors, setErrors] = useState({});
   const [loading, setLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -88,8 +89,8 @@ export default function FacultyMentorLogin() {
         await firebaseAuth.signOut();
       }
     } catch (error) {
-      console.error('Login error:', error);
-      if (error.code === 'auth/user-not-found' || error.code === 'auth/wrong-password') {
+      // Handle authentication errors
+      if (error.code === 'auth/invalid-credential' || error.code === 'auth/user-not-found' || error.code === 'auth/wrong-password') {
         setErrors({ general: 'Invalid email or password' });
       } else if (error.code === 'auth/too-many-requests') {
         setErrors({ general: 'Too many failed attempts. Please try again later.' });
@@ -111,7 +112,7 @@ export default function FacultyMentorLogin() {
 
         <form onSubmit={handleSubmit} className={styles.form}>
           {errors.general && (
-            <div className={styles.errorAlert}>
+            <div className={styles.errorMessage}>
               {errors.general}
             </div>
           )}
@@ -133,16 +134,36 @@ export default function FacultyMentorLogin() {
 
           <div className={styles.formGroup}>
             <label htmlFor="password">Password</label>
-            <input
-              type="password"
-              id="password"
-              name="password"
-              value={formData.password}
-              onChange={handleChange}
-              className={errors.password ? styles.inputError : ''}
-              placeholder="Enter your password"
-              disabled={loading}
-            />
+            <div className={styles.passwordWrapper}>
+              <input
+                type={showPassword ? 'text' : 'password'}
+                id="password"
+                name="password"
+                value={formData.password}
+                onChange={handleChange}
+                className={errors.password ? styles.inputError : ''}
+                placeholder="Enter your password"
+                disabled={loading}
+              />
+              <button
+                type="button"
+                className={styles.passwordToggle}
+                onClick={() => setShowPassword(!showPassword)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+              >
+                {showPassword ? (
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/>
+                    <line x1="1" y1="1" x2="23" y2="23"/>
+                  </svg>
+                ) : (
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
+                    <circle cx="12" cy="12" r="3"/>
+                  </svg>
+                )}
+              </button>
+            </div>
             {errors.password && <span className={styles.error}>{errors.password}</span>}
           </div>
 
@@ -150,6 +171,12 @@ export default function FacultyMentorLogin() {
             {loading ? 'Signing in...' : 'Sign In'}
           </button>
         </form>
+
+        <div className={styles.footer}>
+          <Link href="/auth/login" className={styles.backLink}>
+            ← Back to Role Selection
+          </Link>
+        </div>
       </div>
     </div>
   );

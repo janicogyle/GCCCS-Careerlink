@@ -1,6 +1,8 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { collection, query, where, onSnapshot, addDoc, updateDoc, deleteDoc, doc, getDocs } from 'firebase/firestore';
+import { firebaseDb, firebaseAuth } from '@/lib/firebaseClient';
 import DashboardLayout from '@/components/Dashboard/DashboardLayout';
 import styles from './interviews.module.css';
 import { Calendar, momentLocalizer } from 'react-big-calendar';
@@ -14,9 +16,12 @@ export default function InterviewScheduling() {
   const [events, setEvents] = useState([]);
   const [selectedEvent, setSelectedEvent] = useState(null);
   const [showModal, setShowModal] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [currentUserId, setCurrentUserId] = useState(null);
   const [formData, setFormData] = useState({
     title: '',
     candidate: '',
+    candidateName: '',
     date: '',
     time: '',
     duration: 60,
@@ -24,38 +29,102 @@ export default function InterviewScheduling() {
     status: 'scheduled',
     notes: ''
   });
-  const [candidates, setCandidates] = useState([
-    { id: 1, name: 'John Smith', email: 'john.smith@example.com', position: 'Software Engineer' },
-    { id: 2, name: 'Maria Garcia', email: 'maria.g@example.com', position: 'UX Designer' },
-    { id: 3, name: 'David Chen', email: 'david.chen@example.com', position: 'Data Analyst' },
-  ]);
+  const [candidates, setCandidates] = useState([]);
 
+  // Get current user
   useEffect(() => {
-    // In a real app, fetch interviews from your API
-    const mockInterviews = [
-      {
-        id: 1,
-        title: 'Interview with IT Department',
-        start: new Date(2025, 10, 3, 10, 0),
-        end: new Date(2025, 10, 3, 11, 0),
-        candidate: 'IT Department',
-        type: 'video',
-        status: 'scheduled',
-        notes: 'IT Department interview'
-      },
-      {
-        id: 2,
-        title: 'Interview with Maria Garcia',
-        start: new Date(2025, 10, 4, 14, 0),
-        end: new Date(2025, 10, 4, 15, 0),
-        candidate: 'Maria Garcia',
-        type: 'in-person',
-        status: 'scheduled',
-        notes: 'UI/UX Designer - Portfolio review'
-      },
-    ];
-    setEvents(mockInterviews);
+    const unsubscribe = firebaseAuth?.onAuthStateChanged((user) => {
+      if (user) {
+        setCurrentUserId(user.uid);
+      }
+    });
+    return () => unsubscribe?.();
   }, []);
+
+  // Fetch candidates from applications
+  useEffect(() => {
+    if (!firebaseDb || !currentUserId) return;
+
+    const fetchCandidates = async () => {
+      try {
+        // Get all applications
+        const applicationsSnapshot = await getDocs(collection(firebaseDb, 'applications'));
+        const candidatesMap = new Map();
+
+        for (const appDoc of applicationsSnapshot.docs) {
+          const appData = appDoc.data();
+          const userId = appData.userId;
+
+          if (!candidatesMap.has(userId)) {
+            // Fetch user details
+            const usersQuery = query(
+              collection(firebaseDb, 'users'),
+              where('__name__', '==', userId)
+            );
+            const userSnapshot = await getDocs(usersQuery);
+
+            if (!userSnapshot.empty) {
+              const userData = userSnapshot.docs[0].data();
+              candidatesMap.set(userId, {
+                id: userId,
+                name: userData.fullName || appData.applicantName || 'Unknown',
+                email: userData.email || appData.email || 'N/A',
+                position: appData.jobTitle || 'N/A'
+              });
+            }
+          }
+        }
+
+        setCandidates(Array.from(candidatesMap.values()));
+      } catch (error) {
+        console.error('Error fetching candidates:', error);
+      }
+    };
+
+    fetchCandidates();
+  }, [currentUserId]);
+
+  // Fetch interviews from Firebase
+  useEffect(() => {
+    if (!firebaseDb || !currentUserId) {
+      setLoading(false);
+      return;
+    }
+
+    const interviewsQuery = query(
+      collection(firebaseDb, 'interviews'),
+      where('employerId', '==', currentUserId)
+    );
+
+    const unsubscribe = onSnapshot(interviewsQuery, (snapshot) => {
+      const interviewsData = snapshot.docs.map(doc => {
+        const data = doc.data();
+        const startDateTime = new Date(data.date + 'T' + data.time);
+        const endDateTime = new Date(startDateTime.getTime() + (data.duration || 60) * 60000);
+
+        return {
+          id: doc.id,
+          title: data.title || `Interview with ${data.candidateName}`,
+          start: startDateTime,
+          end: endDateTime,
+          candidate: data.candidate || data.candidateName,
+          candidateName: data.candidateName,
+          type: data.type || 'video',
+          status: data.status || 'scheduled',
+          notes: data.notes || '',
+          duration: data.duration || 60
+        };
+      });
+
+      setEvents(interviewsData);
+      setLoading(false);
+    }, (error) => {
+      console.error('Error fetching interviews:', error);
+      setLoading(false);
+    });
+
+    return () => unsubscribe();
+  }, [currentUserId]);
 
   const handleSelectSlot = (slotInfo) => {
     setFormData({
@@ -71,6 +140,7 @@ export default function InterviewScheduling() {
     setFormData({
       title: event.title,
       candidate: event.candidate,
+      candidateName: event.candidateName || event.candidate,
       date: event.start.toISOString().split('T')[0],
       time: event.start.toTimeString().slice(0, 5),
       duration: Math.round((event.end - event.start) / (1000 * 60)),
@@ -83,55 +153,98 @@ export default function InterviewScheduling() {
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
-    setFormData({
-      ...formData,
-      [name]: value
-    });
+    
+    // If candidate is selected, update candidateName
+    if (name === 'candidate') {
+      const selectedCandidate = candidates.find(c => c.id === value);
+      setFormData({
+        ...formData,
+        [name]: value,
+        candidateName: selectedCandidate ? selectedCandidate.name : value
+      });
+    } else {
+      setFormData({
+        ...formData,
+        [name]: value
+      });
+    }
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     
-    // In a real app, save to your API
-    const newEvent = {
-      id: selectedEvent ? selectedEvent.id : Date.now(),
-      title: formData.title,
-      start: new Date(`${formData.date}T${formData.time}`),
-      end: new Date(new Date(`${formData.date}T${formData.time}`).getTime() + formData.duration * 60000),
-      candidate: formData.candidate,
-      type: formData.type,
-      status: formData.status,
-      notes: formData.notes
-    };
-
-    if (selectedEvent) {
-      setEvents(events.map(event => event.id === selectedEvent.id ? newEvent : event));
-      toast.success('Interview updated successfully');
-    } else {
-      setEvents([...events, newEvent]);
-      toast.success('Interview scheduled successfully');
+    if (!firebaseDb || !currentUserId) {
+      toast.error('Unable to save interview');
+      return;
     }
 
-    setShowModal(false);
-    setSelectedEvent(null);
-    setFormData({
-      title: '',
-      candidate: '',
-      date: '',
-      time: '',
-      duration: 60,
-      type: 'video',
-      status: 'scheduled',
-      notes: ''
-    });
+    try {
+      const interviewData = {
+        title: formData.title,
+        candidate: formData.candidate,
+        candidateName: formData.candidateName || formData.candidate,
+        date: formData.date,
+        time: formData.time,
+        duration: parseInt(formData.duration),
+        type: formData.type,
+        status: formData.status,
+        notes: formData.notes,
+        employerId: currentUserId,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      };
+
+      if (selectedEvent) {
+        // Update existing interview
+        const interviewRef = doc(firebaseDb, 'interviews', selectedEvent.id);
+        await updateDoc(interviewRef, {
+          ...interviewData,
+          updatedAt: new Date().toISOString()
+        });
+        toast.success('Interview updated successfully');
+      } else {
+        // Create new interview
+        await addDoc(collection(firebaseDb, 'interviews'), interviewData);
+        toast.success('Interview scheduled successfully');
+      }
+
+      setShowModal(false);
+      setSelectedEvent(null);
+      setFormData({
+        title: '',
+        candidate: '',
+        candidateName: '',
+        date: '',
+        time: '',
+        duration: 60,
+        type: 'video',
+        status: 'scheduled',
+        notes: ''
+      });
+    } catch (error) {
+      console.error('Error saving interview:', error);
+      toast.error('Failed to save interview');
+    }
   };
 
-  const handleDelete = () => {
-    if (window.confirm('Are you sure you want to delete this interview?')) {
-      setEvents(events.filter(event => event.id !== selectedEvent.id));
+  const handleDelete = async () => {
+    if (!window.confirm('Are you sure you want to delete this interview?')) {
+      return;
+    }
+
+    if (!firebaseDb || !selectedEvent) {
+      toast.error('Unable to delete interview');
+      return;
+    }
+
+    try {
+      await deleteDoc(doc(firebaseDb, 'interviews', selectedEvent.id));
       setShowModal(false);
       setSelectedEvent(null);
       toast.success('Interview deleted successfully');
+    } catch (error) {
+      console.error('Error deleting interview:', error);
+      toast.error('Failed to delete interview');
     }
   };
 
@@ -178,6 +291,7 @@ export default function InterviewScheduling() {
               setFormData({
                 title: '',
                 candidate: '',
+                candidateName: '',
                 date: '',
                 time: '',
                 duration: 60,
@@ -192,23 +306,29 @@ export default function InterviewScheduling() {
           </button>
         </div>
 
-        <div className={styles.calendarContainer}>
-          <Calendar
-            localizer={localizer}
-            events={events}
-            startAccessor="start"
-            endAccessor="end"
-            style={{ height: 600 }}
-            selectable
-            onSelectSlot={handleSelectSlot}
-            onSelectEvent={handleSelectEvent}
-            eventPropGetter={eventStyleGetter}
-            defaultView="week"
-            views={['month', 'week', 'day', 'agenda']}
-            min={new Date(0, 0, 0, 8, 0, 0)} // 8 AM
-            max={new Date(0, 0, 0, 20, 0, 0)} // 8 PM
-          />
-        </div>
+        {loading ? (
+          <div className={styles.loadingState}>
+            <p>Loading interviews...</p>
+          </div>
+        ) : (
+          <div className={styles.calendarContainer}>
+            <Calendar
+              localizer={localizer}
+              events={events}
+              startAccessor="start"
+              endAccessor="end"
+              style={{ height: 600 }}
+              selectable
+              onSelectSlot={handleSelectSlot}
+              onSelectEvent={handleSelectEvent}
+              eventPropGetter={eventStyleGetter}
+              defaultView="week"
+              views={['month', 'week', 'day', 'agenda']}
+              min={new Date(0, 0, 0, 8, 0, 0)} // 8 AM
+              max={new Date(0, 0, 0, 20, 0, 0)} // 8 PM
+            />
+          </div>
+        )}
 
         {showModal && (
           <div className={styles.modalOverlay}>
@@ -237,6 +357,24 @@ export default function InterviewScheduling() {
                     required
                     placeholder="E.g., Technical Interview for Senior Developer"
                   />
+                </div>
+
+                <div className={styles.formGroup}>
+                  <label>Candidate</label>
+                  <select
+                    name="candidate"
+                    value={formData.candidate}
+                    onChange={handleInputChange}
+                    className={styles.formSelect}
+                    required
+                  >
+                    <option value="">Select a candidate...</option>
+                    {candidates.map(candidate => (
+                      <option key={candidate.id} value={candidate.id}>
+                        {candidate.name} - {candidate.position}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 <div className={styles.formRow}>
@@ -282,6 +420,21 @@ export default function InterviewScheduling() {
                 </div>
 
                 <div className={styles.formRow}>
+                  <div className={styles.formGroup}>
+                    <label>Interview Type</label>
+                    <select
+                      name="type"
+                      value={formData.type}
+                      onChange={handleInputChange}
+                      className={styles.formSelect}
+                      required
+                    >
+                      <option value="video">Video Call</option>
+                      <option value="in-person">In-Person</option>
+                      <option value="phone">Phone Call</option>
+                    </select>
+                  </div>
+
                   <div className={styles.formGroup}>
                     <label>Status</label>
                     <select

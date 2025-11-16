@@ -76,7 +76,14 @@ export default function EmployerJobs() {
     e.preventDefault();
     try {
       const jobData = {
-        ...newJob,
+        title: newJob.title,
+        company: newJob.department, // Map department to company
+        location: newJob.location,
+        type: newJob.type,
+        salary: newJob.salary || '',
+        deadline: newJob.deadline || '',
+        description: newJob.description,
+        requirements: newJob.requirements || '',
         applicants: 0,
         status: 'Active',
         posted: new Date().toISOString().split('T')[0]
@@ -91,7 +98,8 @@ export default function EmployerJobs() {
       });
 
       if (!response.ok) {
-        throw new Error('Failed to create job');
+        const errorData = await response.json();
+        throw new Error(errorData.error || 'Failed to create job');
       }
 
       const createdJob = await response.json();
@@ -110,11 +118,14 @@ export default function EmployerJobs() {
       });
       setShowCreateModal(false);
       
-      // Show success message (optional)
+      // Show success message
       alert('Job posted successfully!');
+      
+      // Refresh jobs list
+      fetchJobs();
     } catch (err) {
       console.error('Error creating job:', err);
-      alert('Failed to create job. Please try again.');
+      alert(`Failed to create job: ${err.message}`);
     }
   };
 

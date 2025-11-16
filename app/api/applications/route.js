@@ -10,6 +10,8 @@ const createApplicationSchema = z.object({
   company: z.string().min(1).max(200),
   status: z.enum(['Applied', 'Assessment', 'Interview', 'Offer', 'Rejected']).optional(),
   notes: z.string().optional(),
+  resumeName: z.string().optional(),
+  resumeData: z.string().optional(),
 });
 
 export async function GET(req) {
@@ -30,11 +32,11 @@ export async function GET(req) {
     const cursor = searchParams.get('cursor');
     const status = searchParams.get('status');
 
-    let query = adminDb.collection('applications').orderBy('createdAt', 'desc');
+    let query = adminDb.collection('applications');
     
     // Filter by user if authenticated (students see only their applications)
     if (userId) {
-      query = adminDb.collection('applications').where('userId', '==', userId).orderBy('createdAt', 'desc');
+      query = adminDb.collection('applications').where('userId', '==', userId);
     }
     
     // Filter by status if provided
@@ -43,12 +45,10 @@ export async function GET(req) {
       if (userId) {
         query = adminDb.collection('applications')
           .where('userId', '==', userId)
-          .where('status', '==', status)
-          .orderBy('createdAt', 'desc');
+          .where('status', '==', status);
       } else {
         query = adminDb.collection('applications')
-          .where('status', '==', status)
-          .orderBy('createdAt', 'desc');
+          .where('status', '==', status);
       }
     }
     
@@ -141,7 +141,8 @@ export async function POST(req) {
 // Optional bulk update/delete using body payload for convenience
 export async function PUT(req) {
   try {
-    const session = cookies().get('session')?.value;
+    const cookieStore = await cookies();
+    const session = cookieStore.get('session')?.value;
     if (!session) {
       return new Response(JSON.stringify({ error: 'Unauthorized' }), { 
         status: 401, 
@@ -207,7 +208,8 @@ export async function PUT(req) {
 
 export async function DELETE(req) {
   try {
-    const session = cookies().get('session')?.value;
+    const cookieStore = await cookies();
+    const session = cookieStore.get('session')?.value;
     if (!session) {
       return new Response(JSON.stringify({ error: 'Unauthorized' }), { 
         status: 401, 

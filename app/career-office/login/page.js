@@ -87,7 +87,19 @@ export default function CareerOfficeLogin() {
         setErrors({ general: 'This account is not authorized for the Career Office.' });
       }
     } catch (error) {
-      setErrors({ general: error.message || 'Login failed' });
+      let errorMessage = 'Login failed. Please try again.';
+      
+      if (error.code === 'auth/invalid-credential') {
+        errorMessage = 'Invalid email or password. Please check your credentials.';
+      } else if (error.code === 'auth/user-not-found' || error.code === 'auth/wrong-password') {
+        errorMessage = 'Invalid email or password.';
+      } else if (error.code === 'auth/too-many-requests') {
+        errorMessage = 'Too many failed login attempts. Please try again later.';
+      } else if (error.message) {
+        errorMessage = error.message;
+      }
+      
+      setErrors({ general: errorMessage });
     }
   };
 
@@ -104,6 +116,10 @@ export default function CareerOfficeLogin() {
           </div>
 
           <form className={styles.loginForm} onSubmit={handleSubmit}>
+            {errors.general && (
+              <div className={styles.errorMessage}>{errors.general}</div>
+            )}
+
             <FormInput
               label="Email Address"
               type="email"
@@ -132,16 +148,9 @@ export default function CareerOfficeLogin() {
           </form>
 
           <div className={styles.loginFooter}>
-            {errors.general && <div className={styles.errorText}>{errors.general}</div>}
-            <p className={styles.studentLink}>
-              <Link href="/auth/login">
-                Student/Graduate Login
-              </Link>
-              {' | '}
-              <Link href="/employer/login" className={styles.employerLink}>
-                Employer Login
-              </Link>
-            </p>
+            <Link href="/auth/login" className={styles.backLink}>
+              ← Back to Role Selection
+            </Link>
           </div>
         </div>
       </div>

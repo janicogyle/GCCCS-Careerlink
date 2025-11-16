@@ -24,7 +24,7 @@ export default function CareerOfficeJobs() {
   const [loading, setLoading] = useState(true);
   // Form state for add/edit
   const [formState, setFormState] = useState({
-    title: '', company: '', location: '', type: 'Full-time', salary: '', deadline: '', description: '', requirements: '', featured: false, status: 'Draft'
+    title: '', company: '', location: '', type: 'Full-time', salary: '', deadline: '', description: '', requirements: '', featured: false, status: 'Active'
   });
   const [formError, setFormError] = useState('');
   const [formLoading, setFormLoading] = useState(false);
@@ -38,16 +38,21 @@ export default function CareerOfficeJobs() {
     }
     
     const jobsQuery = query(
-      collection(firebaseDb, 'jobs'),
-      orderBy('createdAt', 'desc')
+      collection(firebaseDb, 'jobs')
     );
     
     const unsubscribe = onSnapshot(jobsQuery, (snapshot) => {
-      const jobsData = snapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data(),
-        applications: doc.data().applications || 0
-      }));
+      const jobsData = snapshot.docs
+        .map(doc => ({
+          id: doc.id,
+          ...doc.data(),
+          applications: doc.data().applications || 0
+        }))
+        .sort((a, b) => {
+          const dateA = a.createdAt ? new Date(a.createdAt) : new Date(0);
+          const dateB = b.createdAt ? new Date(b.createdAt) : new Date(0);
+          return dateB - dateA;
+        });
       setJobs(jobsData);
       setLoading(false);
     }, (error) => {
@@ -63,15 +68,20 @@ export default function CareerOfficeJobs() {
     if (!firebaseDb) return;
     
     const appsQuery = query(
-      collection(firebaseDb, 'applications'),
-      orderBy('createdAt', 'desc')
+      collection(firebaseDb, 'applications')
     );
     
     const unsubscribe = onSnapshot(appsQuery, (snapshot) => {
-      const appsData = snapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      }));
+      const appsData = snapshot.docs
+        .map(doc => ({
+          id: doc.id,
+          ...doc.data()
+        }))
+        .sort((a, b) => {
+          const dateA = a.createdAt ? new Date(a.createdAt) : new Date(0);
+          const dateB = b.createdAt ? new Date(b.createdAt) : new Date(0);
+          return dateB - dateA;
+        });
       setApplicationsList(appsData);
     }, (error) => {
       console.error('Error fetching applications:', error);
@@ -90,7 +100,7 @@ export default function CareerOfficeJobs() {
       salary: '',
       posted: new Date().toISOString().slice(0,10),
       deadline: '',
-      status: 'Draft',
+      status: 'Active',
       applications: 0,
       description: 'New job description...',
       requirements: [],
@@ -179,7 +189,7 @@ export default function CareerOfficeJobs() {
   // When opening add/edit form, populate formState
   useEffect(() => {
     if (isAddingJob) {
-      setFormState({ title: '', company: '', location: '', type: 'Full-time', salary: '', deadline: '', description: '', requirements: '', featured: false, status: 'Draft' });
+      setFormState({ title: '', company: '', location: '', type: 'Full-time', salary: '', deadline: '', description: '', requirements: '', featured: false, status: 'Active' });
       setFormError(''); setFormSuccess('');
     }
     if (isEditingJob && selectedJob) {
@@ -193,7 +203,7 @@ export default function CareerOfficeJobs() {
         description: selectedJob.description || '',
         requirements: (selectedJob.requirements || []).join('\n'),
         featured: !!selectedJob.featured,
-        status: selectedJob.status || 'Draft'
+        status: selectedJob.status || 'Active'
       });
       setFormError(''); setFormSuccess('');
     }

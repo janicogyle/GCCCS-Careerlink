@@ -1,8 +1,8 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { collection, query, where, orderBy, onSnapshot } from 'firebase/firestore';
-import { firebaseDb } from '@/lib/firebaseClient';
+import { collection, query, where, onSnapshot, addDoc, deleteDoc, doc, getDocs, serverTimestamp } from 'firebase/firestore';
+import { firebaseDb, firebaseAuth } from '@/lib/firebaseClient';
 import DashboardLayout from '@/components/Dashboard/DashboardLayout';
 import styles from './events.module.css';
 
@@ -10,6 +10,37 @@ export default function EventsPage() {
   // Real-time events from Firestore
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [currentUserId, setCurrentUserId] = useState(null);
+  const [userRegistrations, setUserRegistrations] = useState(new Set());
+
+  // Get current user
+  useEffect(() => {
+    const unsubscribe = firebaseAuth?.onAuthStateChanged((user) => {
+      if (user) {
+        setCurrentUserId(user.uid);
+      }
+    });
+    return () => unsubscribe?.();
+  }, []);
+
+  // Fetch user's event registrations
+  useEffect(() => {
+    if (!firebaseDb || !currentUserId) return;
+
+    const registrationsQuery = query(
+      collection(firebaseDb, 'eventRegistrations'),
+      where('userId', '==', currentUserId)
+    );
+
+    const unsubscribe = onSnapshot(registrationsQuery, (snapshot) => {
+      const registeredEventIds = new Set(
+        snapshot.docs.map(doc => doc.data().eventId)
+      );
+      setUserRegistrations(registeredEventIds);
+    });
+
+    return () => unsubscribe();
+  }, [currentUserId]);
 
   // Real-time listener for events
   useEffect(() => {
@@ -20,25 +51,50 @@ export default function EventsPage() {
     
     const eventsQuery = query(
       collection(firebaseDb, 'events'),
-      where('status', '==', 'active'),
-      orderBy('date', 'asc')
+      where('status', 'in', ['Upcoming', 'Ongoing'])
     );
     
     const unsubscribe = onSnapshot(eventsQuery, (snapshot) => {
-      const eventsData = snapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data(),
-        isRegistered: false // TODO: Check if user is registered
-      }));
+      const eventsData = snapshot.docs
+        .map(doc => ({
+          id: doc.id,
+          ...doc.data(),
+          isRegistered: userRegistrations.has(doc.id)
+        }))
+        .sort((a, b) => {
+          const dateA = a.date ? new Date(a.date) : new Date(0);
+          const dateB = b.date ? new Date(b.date) : new Date(0);
+          return dateA - dateB;
+        });
       setEvents(eventsData);
       setLoading(false);
     }, (error) => {
       console.error('Error fetching events:', error);
-      setLoading(false);
+      // If error is due to missing index, fetch all events
+      const fallbackQuery = query(
+        collection(firebaseDb, 'events')
+      );
+      const fallbackUnsubscribe = onSnapshot(fallbackQuery, (snapshot) => {
+        const eventsData = snapshot.docs
+          .map(doc => ({
+            id: doc.id,
+            ...doc.data(),
+            isRegistered: userRegistrations.has(doc.id)
+          }))
+          .filter(event => event.status === 'Upcoming' || event.status === 'Ongoing')
+          .sort((a, b) => {
+            const dateA = a.date ? new Date(a.date) : new Date(0);
+            const dateB = b.date ? new Date(b.date) : new Date(0);
+            return dateA - dateB;
+          });
+        setEvents(eventsData);
+        setLoading(false);
+      });
+      return () => fallbackUnsubscribe();
     });
     
     return () => unsubscribe();
-  }, []);
+  }, [userRegistrations]);
 
   // Filter states
   const [typeFilter, setTypeFilter] = useState('All');
@@ -66,12 +122,44 @@ export default function EventsPage() {
   };
 
   // Register for event
-  const toggleRegistration = (eventId) => {
-    setEvents(events.map(event => 
-      event.id === eventId 
-        ? { ...event, isRegistered: !event.isRegistered } 
-        : event
-    ));
+  const toggleRegistration = async (eventId) => {
+    if (!currentUserId || !firebaseDb) {
+      alert('Please log in to register for events');
+      return;
+    }
+
+    try {
+      const event = events.find(e => e.id === eventId);
+      
+      if (event?.isRegistered) {
+        // Unregister - find and delete the registration
+        const registrationsQuery = query(
+          collection(firebaseDb, 'eventRegistrations'),
+          where('userId', '==', currentUserId),
+          where('eventId', '==', eventId)
+        );
+        
+        const snapshot = await getDocs(registrationsQuery);
+        const deletePromises = snapshot.docs.map(docSnapshot => 
+          deleteDoc(doc(firebaseDb, 'eventRegistrations', docSnapshot.id))
+        );
+        await Promise.all(deletePromises);
+        
+      } else {
+        // Register - add new registration
+        await addDoc(collection(firebaseDb, 'eventRegistrations'), {
+          userId: currentUserId,
+          eventId: eventId,
+          eventTitle: event?.title || '',
+          eventDate: event?.date || '',
+          registeredAt: serverTimestamp(),
+          status: 'registered'
+        });
+      }
+    } catch (error) {
+      console.error('Error toggling event registration:', error);
+      alert('Failed to update registration. Please try again.');
+    }
   };
 
   // Group events by date for calendar view

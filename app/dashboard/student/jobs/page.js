@@ -22,19 +22,24 @@ export default function JobsPage() {
     
     const jobsQuery = query(
       collection(firebaseDb, 'jobs'),
-      where('status', '==', 'Active'),
-      orderBy('createdAt', 'desc')
+      where('status', '==', 'Active')
     );
     
     const unsubscribe = onSnapshot(jobsQuery, (snapshot) => {
-      const jobsData = snapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data(),
-        postedDate: doc.data().posted || doc.data().createdAt?.split('T')[0] || '',
-        requirements: Array.isArray(doc.data().requirements) 
-          ? doc.data().requirements 
-          : (doc.data().requirements ? [doc.data().requirements] : [])
-      }));
+      const jobsData = snapshot.docs
+        .map(doc => ({
+          id: doc.id,
+          ...doc.data(),
+          postedDate: doc.data().posted || doc.data().createdAt?.split('T')[0] || '',
+          requirements: Array.isArray(doc.data().requirements) 
+            ? doc.data().requirements 
+            : (doc.data().requirements ? [doc.data().requirements] : [])
+        }))
+        .sort((a, b) => {
+          const dateA = a.createdAt ? new Date(a.createdAt) : new Date(0);
+          const dateB = b.createdAt ? new Date(b.createdAt) : new Date(0);
+          return dateB - dateA;
+        });
       setJobs(jobsData);
       setLoading(false);
     }, (error) => {

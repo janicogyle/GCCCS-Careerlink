@@ -74,6 +74,38 @@
 }
 
 /* Success Message Styles */
+.successMessage {
+  text-align: center;
+  padding: 2rem 1rem;
+}
+
+.successIcon {
+  color: #10b981;
+  margin: 0 auto 1.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.successTitle {
+  font-size: 1.75rem;
+  font-weight: 700;
+  color: var(--gray-900);
+  margin-bottom: 1rem;
+}
+
+.successText {
+  font-size: 1rem;
+  color: var(--gray-700);
+  margin-bottom: 1rem;
+  line-height: 1.6;
+}
+
+.successActions {
+  margin-top: 2rem;
+}
+
+/* Success Container Styles */
 .successContainer {
   text-align: center;
   padding: 2rem 1rem;

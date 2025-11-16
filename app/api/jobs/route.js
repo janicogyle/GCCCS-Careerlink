@@ -1,5 +1,6 @@
-import { adminDb } from '../../../lib/firebaseAdmin';
+import { adminDb, adminAuth } from '../../../lib/firebaseAdmin';
 import { z } from 'zod';
+import { cookies } from 'next/headers';
 
 // Validation schema for job creation
 const createJobSchema = z.object({
@@ -23,11 +24,11 @@ export async function GET(req) {
     const cursor = searchParams.get('cursor');
     const status = searchParams.get('status');
 
-    let query = adminDb.collection('jobs').orderBy('createdAt', 'desc');
+    let query = adminDb.collection('jobs');
     
     // Filter by status if provided
     if (status && ['Active', 'Closed', 'Draft'].includes(status)) {
-      query = adminDb.collection('jobs').where('status', '==', status).orderBy('createdAt', 'desc');
+      query = adminDb.collection('jobs').where('status', '==', status);
     }
     
     // Apply cursor for pagination
@@ -67,6 +68,28 @@ export async function POST(req) {
     // Validate input
     const validatedData = createJobSchema.parse(body);
     
+    // Get session cookie to identify the user
+    const cookieStore = await cookies();
+    const sessionCookie = cookieStore.get('session')?.value;
+    
+    let userId = null;
+    let userRole = null;
+    
+    if (sessionCookie) {
+      try {
+        const decodedClaims = await adminAuth.verifySessionCookie(sessionCookie, true);
+        userId = decodedClaims.uid;
+        
+        // Fetch user document to get role
+        const userDoc = await adminDb.collection('users').doc(userId).get();
+        if (userDoc.exists) {
+          userRole = userDoc.data().role;
+        }
+      } catch (authError) {
+        console.error('Session verification error:', authError);
+      }
+    }
+    
     // Use Firestore auto-generated ID
     const docRef = adminDb.collection('jobs').doc();
     const now = new Date().toISOString();
@@ -79,7 +102,15 @@ export async function POST(req) {
       applications: 0,
       createdAt: now,
       updatedAt: now,
+      // Add creator information
+      ...(userId && { createdBy: userId }),
+      ...(userRole && { createdByRole: userRole }),
     };
+    
+    // For employer role, also add employerId field
+    if (userRole === 'employer') {
+      newJob.employerId = userId;
+    }
     
     await docRef.set(newJob);
     

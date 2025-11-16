@@ -40,19 +40,54 @@
   gap: 1.5rem;
 }
 
-.errorAlert {
-  background-color: #fee2e2;
-  border: 1px solid #fecaca;
-  color: #991b1b;
-  padding: 0.75rem 1rem;
-  border-radius: 6px;
-  font-size: 0.875rem;
+.errorMessage {
+  background: #fee;
+  border: 1px solid #fcc;
+  color: #c33;
+  padding: 1rem;
+  border-radius: 8px;
+  text-align: center;
+  font-size: 0.9rem;
 }
 
 .formGroup {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
+}
+
+.passwordWrapper {
+  position: relative;
+}
+
+.passwordToggle {
+  position: absolute;
+  right: 0.75rem;
+  top: 50%;
+  transform: translateY(-50%);
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 0.25rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #9ca3af;
+  transition: color 0.2s ease;
+}
+
+.passwordToggle:hover {
+  color: #6b7280;
+}
+
+.passwordToggle:focus {
+  outline: none;
+  color: #667eea;
+}
+
+.passwordToggle svg {
+  width: 20px;
+  height: 20px;
 }
 
 .formGroup label {
@@ -69,6 +104,10 @@
   transition: all 0.2s;
   background-color: white;
   color: #1f2937;
+}
+
+.passwordWrapper input {
+  padding-right: 3rem;
 }
 
 .formGroup input:focus {
@@ -144,6 +183,20 @@
 
 .divider {
   color: #d1d5db;
+}
+
+.backLink {
+  display: inline-block;
+  margin-top: 1rem;
+  color: #666 !important;
+  font-weight: 400 !important;
+  font-size: 0.9rem;
+  text-decoration: none;
+}
+
+.backLink:hover {
+  opacity: 0.8;
+  text-decoration: underline;
 }
 
 @media (max-width: 640px) {

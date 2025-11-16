@@ -81,58 +81,30 @@ export default function Navbar() {
           <span className={styles.highlight}>CareerLink</span>
         </Link>
 
-        {/* Only show mobile menu button when not in dashboard or when not logged in */}
-        {(!isLoggedIn || !pathname.startsWith('/dashboard')) && (
-          <div 
-            className={`${styles.mobileMenuButton} ${isMenuOpen ? styles.active : ''}`} 
-            onClick={() => setIsMenuOpen(!isMenuOpen)}
-            aria-label="Toggle menu"
-            role="button"
-            tabIndex="0"
-          >
-            <span></span>
-            <span></span>
-            <span></span>
-          </div>
-        )}
+        <div 
+          className={`${styles.mobileMenuButton} ${isMenuOpen ? styles.active : ''}`} 
+          onClick={() => setIsMenuOpen(!isMenuOpen)}
+          aria-label="Toggle menu"
+          role="button"
+          tabIndex="0"
+        >
+          <span></span>
+          <span></span>
+          <span></span>
+        </div>
 
         <div 
           className={`${styles.navLinks} ${isMenuOpen ? styles.active : ''}`}
           aria-hidden={!isMenuOpen}
           suppressHydrationWarning
         >
-          {!mounted ? (
-            // Show default state during SSR to prevent hydration mismatch
-            <>
-              {navConfig.publicLinks.map((link, index) => (
-                <Link key={index} href={link.path} className={styles.navLink}>{link.name}</Link>
-              ))}
-              <div className={styles.authButtons}>
-                <Link href="/auth/login" className={`btn btn-secondary ${styles.loginBtn}`} suppressHydrationWarning>Login</Link>
-                <Link href="/auth/register" className={`btn btn-primary ${styles.registerBtn}`} suppressHydrationWarning>Register</Link>
-              </div>
-            </>
-          ) : !isLoggedIn ? (
-            <>
-              {navConfig.publicLinks.map((link, index) => (
-                <Link key={index} href={link.path} className={styles.navLink}>{link.name}</Link>
-              ))}
-              <div className={styles.authButtons}>
-                <Link href="/auth/login" className={`btn btn-secondary ${styles.loginBtn}`}>Login</Link>
-                {/* Career Office login is only accessible directly via URL, not from navbar */}
-                <Link href="/auth/register" className={`btn btn-primary ${styles.registerBtn}`}>Register</Link>
-              </div>
-            </>
-          ) : (
-            <>
-              {/* Hide navigation links when user is in dashboard */}
-              {!pathname.startsWith('/dashboard') && navConfig.authenticatedLinks[userRole]?.map((link, index) => (
-                <Link key={index} href={link.path} className={styles.navLink}>{link.name}</Link>
-              ))}
-              <div className={styles.authButtons}>
-              </div>
-            </>
-          )}
+          {navConfig.publicLinks.map((link, index) => (
+            <Link key={index} href={link.path} className={styles.navLink}>{link.name}</Link>
+          ))}
+          <div className={styles.authButtons}>
+            <Link href="/auth/login" className={`btn btn-secondary ${styles.loginBtn}`}>Login</Link>
+            <Link href="/auth/register" className={`btn btn-primary ${styles.registerBtn}`}>Register</Link>
+          </div>
         </div>
       </div>
     </nav>

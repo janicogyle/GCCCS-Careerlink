@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { collection, query, orderBy, onSnapshot } from 'firebase/firestore';
+import { collection, query, where, onSnapshot, addDoc, updateDoc, doc, deleteDoc, serverTimestamp } from 'firebase/firestore';
 import { firebaseDb } from '@/lib/firebaseClient';
 import DashboardLayout from '@/components/Dashboard/DashboardLayout';
 import styles from './events.module.css';
@@ -10,6 +10,27 @@ export default function CareerOfficeEvents() {
   // Real-time events from Firestore
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [registrationCounts, setRegistrationCounts] = useState({});
+
+  // Real-time listener for event registrations count
+  useEffect(() => {
+    if (!firebaseDb) return;
+
+    const registrationsQuery = query(
+      collection(firebaseDb, 'eventRegistrations')
+    );
+
+    const unsubscribe = onSnapshot(registrationsQuery, (snapshot) => {
+      const counts = {};
+      snapshot.docs.forEach(doc => {
+        const eventId = doc.data().eventId;
+        counts[eventId] = (counts[eventId] || 0) + 1;
+      });
+      setRegistrationCounts(counts);
+    });
+
+    return () => unsubscribe();
+  }, []);
 
   // Real-time listener for events
   useEffect(() => {
@@ -19,15 +40,21 @@ export default function CareerOfficeEvents() {
     }
     
     const eventsQuery = query(
-      collection(firebaseDb, 'events'),
-      orderBy('date', 'desc')
+      collection(firebaseDb, 'events')
     );
     
     const unsubscribe = onSnapshot(eventsQuery, (snapshot) => {
-      const eventsData = snapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      }));
+      const eventsData = snapshot.docs
+        .map(doc => ({
+          id: doc.id,
+          ...doc.data(),
+          registrations: registrationCounts[doc.id] || 0
+        }))
+        .sort((a, b) => {
+          const dateA = a.date ? new Date(a.date) : new Date(0);
+          const dateB = b.date ? new Date(b.date) : new Date(0);
+          return dateB - dateA;
+        });
       setEvents(eventsData);
       setLoading(false);
     }, (error) => {
@@ -36,7 +63,7 @@ export default function CareerOfficeEvents() {
     });
     
     return () => unsubscribe();
-  }, []);
+  }, [registrationCounts]);
 
   // State
   const [searchTerm, setSearchTerm] = useState('');
@@ -147,11 +174,16 @@ export default function CareerOfficeEvents() {
   };
 
   // Confirm delete event
-  const confirmDeleteEvent = () => {
+  const confirmDeleteEvent = async () => {
     if (eventToDelete) {
-      setEvents(events.filter(event => event.id !== eventToDelete.id));
-      setShowDeleteConfirm(false);
-      setEventToDelete(null);
+      try {
+        await deleteDoc(doc(firebaseDb, 'events', eventToDelete.id));
+        setShowDeleteConfirm(false);
+        setEventToDelete(null);
+      } catch (error) {
+        console.error('Error deleting event:', error);
+        alert('Failed to delete event. Please try again.');
+      }
     }
   };
 
@@ -165,17 +197,65 @@ export default function CareerOfficeEvents() {
   };
 
   // Save event (add or edit)
-  const saveEvent = () => {
-    if (isAddingEvent) {
-      setEvents([...events, selectedEvent]);
-      setIsAddingEvent(false);
-    } else if (isEditingEvent) {
-      setEvents(events.map(event => 
-        event.id === selectedEvent.id ? selectedEvent : event
-      ));
-      setIsEditingEvent(false);
+  const saveEvent = async () => {
+    if (!selectedEvent.title || !selectedEvent.date || !selectedEvent.location) {
+      alert('Please fill in all required fields (Title, Date, Location)');
+      return;
     }
-    setSelectedEvent(null);
+
+    if (!firebaseDb) {
+      alert('Firebase is not initialized. Please refresh the page.');
+      return;
+    }
+
+    try {
+      if (isAddingEvent) {
+        // Add new event to Firebase
+        const eventData = {
+          title: selectedEvent.title,
+          description: selectedEvent.description || '',
+          location: selectedEvent.location,
+          date: selectedEvent.date,
+          startTime: selectedEvent.startTime || '',
+          endTime: selectedEvent.endTime || '',
+          type: selectedEvent.type || 'Workshop',
+          status: selectedEvent.status || 'Upcoming',
+          capacity: parseInt(selectedEvent.capacity) || 50,
+          registrations: 0,
+          featured: selectedEvent.featured || false,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        };
+        
+        await addDoc(collection(firebaseDb, 'events'), eventData);
+        setIsAddingEvent(false);
+        alert('Event created successfully!');
+      } else if (isEditingEvent) {
+        // Update existing event in Firebase
+        const updateData = {
+          title: selectedEvent.title,
+          description: selectedEvent.description || '',
+          location: selectedEvent.location,
+          date: selectedEvent.date,
+          startTime: selectedEvent.startTime || '',
+          endTime: selectedEvent.endTime || '',
+          type: selectedEvent.type || 'Workshop',
+          status: selectedEvent.status || 'Upcoming',
+          capacity: parseInt(selectedEvent.capacity) || 50,
+          featured: selectedEvent.featured || false,
+          updatedAt: serverTimestamp()
+        };
+        
+        await updateDoc(doc(firebaseDb, 'events', selectedEvent.id), updateData);
+        setIsEditingEvent(false);
+        alert('Event updated successfully!');
+      }
+      setSelectedEvent(null);
+    } catch (error) {
+      console.error('Error saving event:', error);
+      console.error('Error details:', error.message, error.code);
+      alert(`Failed to save event: ${error.message || 'Please try again.'}`);
+    }
   };
 
   // Get unique event types for filter

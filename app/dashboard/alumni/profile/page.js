@@ -1,6 +1,8 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
+import { firebaseDb, firebaseAuth } from '../../../../lib/firebaseClient';
 import DashboardLayout from '../../../../components/Dashboard/DashboardLayout';
 import styles from './profile.module.css';
 
@@ -9,6 +11,7 @@ export default function AlumniProfile() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [activeSection, setActiveSection] = useState('personal');
+  const [currentUserId, setCurrentUserId] = useState(null);
   
   const [profileData, setProfileData] = useState({
     // Personal Information
@@ -56,86 +59,91 @@ export default function AlumniProfile() {
   const [newCertification, setNewCertification] = useState({ name: '', issuer: '', date: '', url: '' });
   const [newAward, setNewAward] = useState({ title: '', issuer: '', date: '', description: '' });
 
+  // Get current user
   useEffect(() => {
-    fetchProfileData();
+    const unsubscribe = firebaseAuth?.onAuthStateChanged((user) => {
+      if (user) {
+        setCurrentUserId(user.uid);
+      } else {
+        setLoading(false);
+      }
+    });
+    return () => unsubscribe?.();
   }, []);
 
+  useEffect(() => {
+    if (currentUserId) {
+      fetchProfileData();
+    }
+  }, [currentUserId]);
+
   const fetchProfileData = async () => {
+    if (!currentUserId || !firebaseDb) {
+      setLoading(false);
+      return;
+    }
+
     try {
-      // TODO: Replace with actual API call
-      // const response = await fetch('/api/alumni/profile');
-      // const data = await response.json();
+      const userDocRef = doc(firebaseDb, 'users', currentUserId);
+      const userDoc = await getDoc(userDocRef);
       
-      // Mock data
-      const mockData = {
-        firstName: 'John',
-        lastName: 'Doe',
-        email: 'john.doe@alumni.edu',
-        phone: '(555) 123-4567',
-        location: 'San Francisco, CA',
-        linkedIn: 'https://linkedin.com/in/johndoe',
-        website: 'https://johndoe.com',
-        bio: 'Experienced software engineer passionate about mentoring the next generation of developers.',
-        profileImage: '',
+      if (userDoc.exists()) {
+        const userData = userDoc.data();
         
-        currentCompany: 'Tech Corp',
-        currentPosition: 'Senior Software Engineer',
-        industry: 'Technology',
-        yearsOfExperience: '8',
-        employmentType: 'Full-time',
-        startDate: '2020-06',
-        skills: ['JavaScript', 'React', 'Node.js', 'Python', 'AWS'],
-        
-        graduationYear: '2016',
-        degree: 'Bachelor of Science',
-        major: 'Computer Science',
-        minor: 'Mathematics',
-        gpa: '3.8',
-        
-        achievements: [
-          {
-            id: 1,
-            title: 'Led successful migration to microservices architecture',
-            description: 'Orchestrated the migration of monolithic application to microservices, improving system reliability by 40%',
-            date: '2024-03'
-          },
-          {
-            id: 2,
-            title: 'Founded internal mentorship program',
-            description: 'Created and led company-wide mentorship program with 50+ participants',
-            date: '2023-06'
-          }
-        ],
-        
-        certifications: [
-          {
-            id: 1,
-            name: 'AWS Certified Solutions Architect',
-            issuer: 'Amazon Web Services',
-            date: '2023-09',
-            url: 'https://aws.amazon.com/certification/'
-          }
-        ],
-        
-        awards: [
-          {
-            id: 1,
-            title: 'Employee of the Year',
-            issuer: 'Tech Corp',
-            date: '2023-12',
-            description: 'Recognized for outstanding contributions to product development'
-          }
-        ],
-        
-        publications: [],
-        
-        availableForMentorship: true,
-        mentorshipAreas: ['Software Development', 'Career Planning', 'Technical Interviews'],
-        maxMentees: 3,
-        preferredMeetingFrequency: 'Bi-weekly',
-      };
+        // Merge Firebase data with default structure
+        setProfileData({
+          // Personal Information
+          firstName: userData.firstName || '',
+          lastName: userData.lastName || '',
+          email: userData.email || '',
+          phone: userData.phone || '',
+          location: userData.location || '',
+          linkedIn: userData.linkedIn || '',
+          website: userData.website || '',
+          bio: userData.bio || '',
+          profileImage: userData.profileImage || '',
+          
+          // Career Details
+          currentCompany: userData.currentCompany || '',
+          currentPosition: userData.currentPosition || '',
+          industry: userData.industry || '',
+          yearsOfExperience: userData.yearsOfExperience || '',
+          employmentType: userData.employmentType || 'Full-time',
+          startDate: userData.startDate || '',
+          skills: userData.skills || [],
+          
+          // Education
+          graduationYear: userData.graduationYear || '',
+          degree: userData.degree || '',
+          major: userData.major || '',
+          minor: userData.minor || '',
+          gpa: userData.gpa || '',
+          
+          // Achievements
+          achievements: userData.achievements || [],
+          certifications: userData.certifications || [],
+          awards: userData.awards || [],
+          publications: userData.publications || [],
+          
+          // Mentorship Preferences
+          availableForMentorship: userData.availableForMentorship !== undefined ? userData.availableForMentorship : true,
+          mentorshipAreas: userData.mentorshipAreas || [],
+          maxMentees: userData.maxMentees || 3,
+          preferredMeetingFrequency: userData.preferredMeetingFrequency || 'Bi-weekly',
+        });
+      } else {
+        // If user document doesn't exist, get data from Firebase Auth
+        const currentUser = firebaseAuth.currentUser;
+        if (currentUser) {
+          setProfileData(prev => ({
+            ...prev,
+            firstName: currentUser.displayName?.split(' ')[0] || '',
+            lastName: currentUser.displayName?.split(' ').slice(1).join(' ') || '',
+            email: currentUser.email || '',
+          }));
+        }
+      }
       
-      setProfileData(mockData);
       setLoading(false);
     } catch (error) {
       console.error('Error fetching profile:', error);
@@ -148,19 +156,21 @@ export default function AlumniProfile() {
   };
 
   const handleSaveProfile = async () => {
+    if (!currentUserId || !firebaseDb) {
+      alert('Unable to save profile. Please log in again.');
+      return;
+    }
+
     setSaving(true);
     try {
-      // TODO: Implement API call
-      // await fetch('/api/alumni/profile', {
-      //   method: 'PUT',
-      //   headers: { 'Content-Type': 'application/json' },
-      //   body: JSON.stringify(profileData)
-      // });
+      const userDocRef = doc(firebaseDb, 'users', currentUserId);
       
-      console.log('Saving profile:', profileData);
-      
-      // Simulate API delay
-      await new Promise(resolve => setTimeout(resolve, 1000));
+      // Update the user document with all profile data
+      await setDoc(userDocRef, {
+        ...profileData,
+        role: 'alumni', // Ensure role is set
+        updatedAt: new Date().toISOString()
+      }, { merge: true });
       
       setIsEditing(false);
       alert('Profile updated successfully!');

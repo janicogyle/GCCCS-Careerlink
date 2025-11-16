@@ -235,7 +235,12 @@ export default function CareerTipsPage() {
                         <span>{tip.readTime}</span>
                       </div>
                       <div className={styles.tipAuthor}>
-                        <div className={styles.authorAvatar}>{tip.author.charAt(0)}</div>
+                        <div className={styles.authorAvatar}>
+                          <svg width="32" height="32" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                            <circle cx="12" cy="8" r="4" stroke="currentColor" strokeWidth="2"/>
+                            <path d="M4 20c0-4 3.5-6 8-6s8 2 8 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/>
+                          </svg>
+                        </div>
                         <div className={styles.authorInfo}>
                           <div className={styles.authorName}>{tip.author}</div>
                           <div className={styles.authorRole}>{tip.authorRole}</div>
@@ -269,7 +274,12 @@ export default function CareerTipsPage() {
                 <span>{activeTip.readTime}</span>
               </div>
               <div className={styles.tipAuthor}>
-                <div className={styles.authorAvatar}>{activeTip.author.charAt(0)}</div>
+                <div className={styles.authorAvatar}>
+                  <svg width="40" height="40" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <circle cx="12" cy="8" r="4" stroke="currentColor" strokeWidth="2"/>
+                    <path d="M4 20c0-4 3.5-6 8-6s8 2 8 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/>
+                  </svg>
+                </div>
                 <div className={styles.authorInfo}>
                   <div className={styles.authorName}>{activeTip.author}</div>
                   <div className={styles.authorRole}>{activeTip.authorRole}</div>

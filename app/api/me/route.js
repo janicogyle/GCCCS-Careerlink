@@ -3,7 +3,8 @@ import { adminAuth, adminDb } from '../../../lib/firebaseAdmin';
 
 export async function GET() {
   try {
-    const session = cookies().get('session')?.value;
+    const cookieStore = await cookies();
+    const session = cookieStore.get('session')?.value;
     
     if (!session) {
       return new Response(JSON.stringify({ user: null }), {

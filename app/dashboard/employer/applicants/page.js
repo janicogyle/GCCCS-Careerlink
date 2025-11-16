@@ -1,102 +1,113 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { collection, query, where, onSnapshot, getDocs } from 'firebase/firestore';
+import { firebaseDb } from '@/lib/firebaseClient';
 import DashboardLayout from '@/components/Dashboard/DashboardLayout';
 import styles from './applicants.module.css';
 
 export default function EmployerApplicants() {
   const [selectedJob, setSelectedJob] = useState('all');
   const [selectedStatus, setSelectedStatus] = useState('all');
+  const [jobs, setJobs] = useState([]);
+  const [applicants, setApplicants] = useState([]);
+  const [loading, setLoading] = useState(true);
 
-  const [jobs] = useState([
-    { id: 1, title: 'Senior Software Engineer' },
-    { id: 2, title: 'UX Designer' },
-    { id: 3, title: 'Marketing Intern' },
-    { id: 4, title: 'Data Analyst' }
-  ]);
+  // Fetch jobs from Firebase
+  useEffect(() => {
+    if (!firebaseDb) return;
 
-  const [applicants, setApplicants] = useState([
-    {
-      id: 1,
-      name: 'John Smith',
-      email: 'john.smith@email.com',
-      phone: '+1 (555) 123-4567',
-      jobId: 1,
-      jobTitle: 'Senior Software Engineer',
-      appliedDate: '2023-10-18',
-      status: 'New Application',
-      experience: '5 years',
-      education: 'BS Computer Science',
-      skills: ['JavaScript', 'React', 'Node.js', 'Python'],
-      resume: 'john_smith_resume.pdf',
-      coverLetter: 'Looking forward to contributing to your team with my 5 years of experience in full-stack development...',
-      rating: null
-    },
-    {
-      id: 2,
-      name: 'Maria Garcia',
-      email: 'maria.garcia@email.com',
-      phone: '+1 (555) 234-5678',
-      jobId: 2,
-      jobTitle: 'UX Designer',
-      appliedDate: '2023-10-17',
-      status: 'Shortlisted',
-      experience: '3 years',
-      education: 'BA Design',
-      skills: ['Figma', 'Adobe XD', 'User Research', 'Prototyping'],
-      resume: 'maria_garcia_resume.pdf',
-      coverLetter: 'I am passionate about creating user-centered designs that solve real problems...',
-      rating: 4
-    },
-    {
-      id: 3,
-      name: 'David Chen',
-      email: 'david.chen@email.com',
-      phone: '+1 (555) 345-6789',
-      jobId: 1,
-      jobTitle: 'Senior Software Engineer',
-      appliedDate: '2023-10-16',
-      status: 'Interview Scheduled',
-      experience: '4 years',
-      education: 'MS Computer Science',
-      skills: ['Java', 'Spring Boot', 'AWS', 'Docker'],
-      resume: 'david_chen_resume.pdf',
-      coverLetter: 'With my strong background in backend development and cloud technologies...',
-      rating: 5
-    },
-    {
-      id: 4,
-      name: 'Sarah Johnson',
-      email: 'sarah.johnson@email.com',
-      phone: '+1 (555) 456-7890',
-      jobId: 3,
-      jobTitle: 'Marketing Intern',
-      appliedDate: '2023-10-15',
-      status: 'Under Review',
-      experience: '1 year',
-      education: 'BA Marketing (Current)',
-      skills: ['Social Media', 'Content Creation', 'Analytics', 'Canva'],
-      resume: 'sarah_johnson_resume.pdf',
-      coverLetter: 'As a marketing student with hands-on experience in social media management...',
-      rating: 3
-    },
-    {
-      id: 5,
-      name: 'Michael Brown',
-      email: 'michael.brown@email.com',
-      phone: '+1 (555) 567-8901',
-      jobId: 2,
-      jobTitle: 'UX Designer',
-      appliedDate: '2023-10-14',
-      status: 'Rejected',
-      experience: '2 years',
-      education: 'Certificate in UX Design',
-      skills: ['Sketch', 'InVision', 'Wireframing'],
-      resume: 'michael_brown_resume.pdf',
-      coverLetter: 'I would love to bring my creative problem-solving skills to your design team...',
-      rating: 2
+    const jobsQuery = query(collection(firebaseDb, 'jobs'));
+    const unsubscribe = onSnapshot(jobsQuery, (snapshot) => {
+      const jobsData = snapshot.docs.map(doc => ({
+        id: doc.id,
+        title: doc.data().title
+      }));
+      setJobs(jobsData);
+    });
+
+    return () => unsubscribe();
+  }, []);
+
+  // Fetch applications with verified users only
+  useEffect(() => {
+    if (!firebaseDb) {
+      setLoading(false);
+      return;
     }
-  ]);
+
+    const applicationsQuery = query(collection(firebaseDb, 'applications'));
+
+    const unsubscribe = onSnapshot(applicationsQuery, async (snapshot) => {
+      // Fetch user data for each application and filter verified users
+      const applicantsWithUsers = await Promise.all(
+        snapshot.docs.map(async (doc) => {
+          const appData = doc.data();
+          
+          // Fetch user data
+          if (appData.userId) {
+            try {
+              const userQuery = query(
+                collection(firebaseDb, 'users'),
+                where('__name__', '==', appData.userId)
+              );
+              const userSnapshot = await getDocs(userQuery);
+              
+              if (!userSnapshot.empty) {
+                const userData = userSnapshot.docs[0].data();
+                
+                // Include user (checking for verified email or student role)
+                // Students are considered verified if they have a role
+                const isVerified = userData.emailVerified === true || userData.role === 'student';
+                
+                if (isVerified) {
+                  return {
+                    id: doc.id,
+                    name: `${userData.firstName || ''} ${userData.lastName || ''}`.trim() || userData.email || 'Unknown',
+                    email: userData.email || appData.email || 'N/A',
+                    phone: userData.phone || 'N/A',
+                    jobId: appData.jobId,
+                    jobTitle: appData.jobTitle || appData.position || 'N/A',
+                    appliedDate: appData.createdAt?.split('T')[0] || appData.date || 'N/A',
+                    status: appData.status || 'New Application',
+                    experience: userData.yearsOfExperience || userData.graduationYear || 'N/A',
+                    education: userData.major || userData.degree || 'N/A',
+                    skills: Array.isArray(userData.skills) ? userData.skills : [],
+                    resume: appData.resumeName || 'resume.pdf',
+                    resumeData: appData.resumeData,
+                    coverLetter: appData.coverLetter || 'No cover letter provided',
+                    rating: appData.rating || null,
+                    userId: appData.userId
+                  };
+                }
+              }
+            } catch (error) {
+              console.error('Error fetching user:', error);
+            }
+          }
+          return null;
+        })
+      );
+
+      // Filter out null values (unverified users)
+      const verifiedApplicants = applicantsWithUsers.filter(app => app !== null);
+      
+      // Sort by date (newest first)
+      const sortedApplicants = verifiedApplicants.sort((a, b) => {
+        const dateA = new Date(a.appliedDate);
+        const dateB = new Date(b.appliedDate);
+        return dateB - dateA;
+      });
+
+      setApplicants(sortedApplicants);
+      setLoading(false);
+    }, (error) => {
+      console.error('Error fetching applications:', error);
+      setLoading(false);
+    });
+
+    return () => unsubscribe();
+  }, []);
 
   const filteredApplicants = applicants.filter(applicant => {
     const jobMatch = selectedJob === 'all' || applicant.jobId === parseInt(selectedJob);
@@ -118,6 +129,38 @@ export default function EmployerApplicants() {
         ? { ...applicant, rating: rating }
         : applicant
     ));
+  };
+
+  const handleDownloadResume = (resumeData, resumeName) => {
+    if (!resumeData) {
+      alert('Resume not available');
+      return;
+    }
+
+    try {
+      // Convert base64 to blob
+      const base64Data = resumeData.split(',')[1];
+      const byteCharacters = atob(base64Data);
+      const byteNumbers = new Array(byteCharacters.length);
+      for (let i = 0; i < byteCharacters.length; i++) {
+        byteNumbers[i] = byteCharacters.charCodeAt(i);
+      }
+      const byteArray = new Uint8Array(byteNumbers);
+      const blob = new Blob([byteArray], { type: 'application/pdf' });
+      
+      // Create download link
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = resumeName || 'resume.pdf';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.URL.revokeObjectURL(url);
+    } catch (error) {
+      console.error('Error downloading resume:', error);
+      alert('Failed to download resume');
+    }
   };
 
   const getStatusColor = (status) => {
@@ -201,13 +244,27 @@ export default function EmployerApplicants() {
           </div>
 
           <div className={styles.resultsCount}>
-            {filteredApplicants.length} applicant{filteredApplicants.length !== 1 ? 's' : ''} found
+            {loading ? 'Loading...' : `${filteredApplicants.length} applicant${filteredApplicants.length !== 1 ? 's' : ''} found`}
           </div>
         </div>
 
         {/* Applicants List */}
         <div className={styles.applicantsList}>
-          {filteredApplicants.map(applicant => (
+          {loading ? (
+            <div className={styles.loadingState}>
+              <p>Loading applicants...</p>
+            </div>
+          ) : filteredApplicants.length === 0 ? (
+            <div className={styles.emptyState}>
+              <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
+                <circle cx="12" cy="7" r="4"/>
+              </svg>
+              <h3>No Applicants Found</h3>
+              <p>No applicants match your current filters.</p>
+            </div>
+          ) : (
+            filteredApplicants.map(applicant => (
             <div key={applicant.id} className={styles.applicantCard}>
               <div className={styles.applicantHeader}>
                 <div className={styles.applicantInfo}>
@@ -254,9 +311,8 @@ export default function EmployerApplicants() {
               </div>
 
               <div className={styles.applicantActions}>
-                <a 
-                  href={`/api/resumes/${applicant.resume}`} 
-                  download 
+                <button
+                  onClick={() => handleDownloadResume(applicant.resumeData, applicant.resume)}
                   className={styles.resumeButton}
                 >
                   <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -265,7 +321,7 @@ export default function EmployerApplicants() {
                     <path d="M5 5L8 2L11 5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
                   </svg>
                    Resume
-                </a>
+                </button>
                 
                 <div className={styles.statusActions}>
                   <select
@@ -283,20 +339,9 @@ export default function EmployerApplicants() {
                 </div>
               </div>
             </div>
-          ))}
-
-          {filteredApplicants.length === 0 && (
-            <div className={styles.emptyState}>
-              <svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <circle cx="32" cy="20" r="8" stroke="currentColor" strokeWidth="2"/>
-                <path d="M16 52C16 43.1634 23.1634 36 32 36C40.8366 36 48 43.1634 48 52" stroke="currentColor" strokeWidth="2"/>
-              </svg>
-              <h3>No applicants found</h3>
-              <p>No applicants match your current filters.</p>
-            </div>
+          ))
           )}
         </div>
-
       </div>
     </DashboardLayout>
   );

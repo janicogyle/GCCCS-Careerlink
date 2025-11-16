@@ -1,9 +1,11 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { collection, query, where, orderBy, onSnapshot } from 'firebase/firestore';
+import { firebaseDb } from '../../lib/firebaseClient';
 import Link from 'next/link';
 import Image from 'next/image';
-import { eventsAPI, handleApiError, formatDate } from '../../lib/api';
+import { formatDate } from '../../lib/api';
 import styles from './events.module.css';
 
 export default function EventsPage() {
@@ -11,21 +13,76 @@ export default function EventsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  // Fetch events from API
+  // Real-time events listener
   useEffect(() => {
-    const fetchEvents = async () => {
-      try {
-        setLoading(true);
-        const data = await eventsAPI.getAll({ status: 'active' });
-        setEvents(data.data);
-      } catch (err) {
-        setError(handleApiError(err));
-      } finally {
-        setLoading(false);
-      }
-    };
+    if (!firebaseDb) {
+      setLoading(false);
+      return;
+    }
 
-    fetchEvents();
+    try {
+      const eventsQuery = query(
+        collection(firebaseDb, 'events'),
+        where('status', 'in', ['Upcoming', 'Ongoing'])
+      );
+
+      const unsubscribe = onSnapshot(
+        eventsQuery,
+        (snapshot) => {
+          const eventsData = snapshot.docs
+            .map(doc => ({
+              id: doc.id,
+              ...doc.data()
+            }))
+            .sort((a, b) => {
+              const dateA = a.date ? new Date(a.date) : new Date(0);
+              const dateB = b.date ? new Date(b.date) : new Date(0);
+              return dateA - dateB;
+            });
+          setEvents(eventsData);
+          setLoading(false);
+          setError(null);
+        },
+        (err) => {
+          console.error('Error fetching events:', err);
+          // Fallback: fetch all events and filter client-side
+          const fallbackQuery = query(
+            collection(firebaseDb, 'events')
+          );
+          const fallbackUnsubscribe = onSnapshot(
+            fallbackQuery,
+            (snapshot) => {
+              const eventsData = snapshot.docs
+                .map(doc => ({
+                  id: doc.id,
+                  ...doc.data()
+                }))
+                .sort((a, b) => {
+                  const dateA = a.date ? new Date(a.date) : new Date(0);
+                  const dateB = b.date ? new Date(b.date) : new Date(0);
+                  return dateA - dateB;
+                })
+                .filter(event => event.status === 'Upcoming' || event.status === 'Ongoing');
+              setEvents(eventsData);
+              setLoading(false);
+              setError(null);
+            },
+            (fallbackErr) => {
+              console.error('Fallback error:', fallbackErr);
+              setError('Failed to load events. Please try again.');
+              setLoading(false);
+            }
+          );
+          return () => fallbackUnsubscribe();
+        }
+      );
+
+      return () => unsubscribe();
+    } catch (err) {
+      console.error('Error setting up events listener:', err);
+      setError('Failed to initialize events. Please refresh the page.');
+      setLoading(false);
+    }
   }, []);
 
 

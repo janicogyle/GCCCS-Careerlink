@@ -132,11 +132,34 @@
   cursor: pointer;
   padding: 0.25rem 0.5rem;
   margin-right: 0.5rem;
+  transition: all 0.2s ease;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 4px;
 }
 
-.viewButton:hover,
-.downloadButton:hover {
+.downloadButton {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+  padding: 0.5rem 0.75rem;
+  font-weight: 500;
+  box-shadow: 0 2px 4px rgba(102, 126, 234, 0.2);
+}
+
+.viewButton:hover {
   text-decoration: underline;
+  background: rgba(59, 130, 246, 0.1);
+}
+
+.downloadButton:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 8px rgba(102, 126, 234, 0.3);
+}
+
+.noResume {
+  font-size: 0.875rem;
+  color: var(--gray-400);
+  font-style: italic;
 }
 
 .noReports {

@@ -1,42 +1,89 @@
 'use client';
 import { useState, useEffect } from 'react';
+import { collection, query, where, onSnapshot, doc, getDoc } from 'firebase/firestore';
+import { firebaseDb } from '@/lib/firebaseClient';
 import DashboardLayout from '@/components/Dashboard/DashboardLayout';
 import styles from './reports.module.css';
-import { useRouter } from 'next/navigation';
-import { getAuthConfig, getNavConfig } from '../../../../utils/config';
 
 export default function ReportsPage() {
-  const router = useRouter();
   const [applications, setApplications] = useState([]);
   const [isExporting, setIsExporting] = useState(false);
   const [viewRow, setViewRow] = useState(null);
+  const [loading, setLoading] = useState(true);
 
+  // Load applications for reports with real-time listener
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const authConfig = getAuthConfig();
-      const navConfig = getNavConfig();
-      const role = localStorage.getItem(authConfig.userRoleKey);
-      // Only allow career office users
-      if (role !== authConfig.roles.careerOffice) {
-        if (role === authConfig.roles.student) {
-          router.push(navConfig.dashboardRedirects.student);
-        } else if (role === authConfig.roles.graduate) {
-          router.push(navConfig.dashboardRedirects.graduate);
-        } else {
-          router.push('/auth/login');
-        }
-      }
+    if (!firebaseDb) {
+      setLoading(false);
+      return;
     }
-  }, [router]);
 
-  // Load applications for reports
-  useEffect(() => {
-    let mounted = true;
-    fetch('/api/applications', { cache: 'no-store' })
-      .then(r => r.json())
-      .then(list => { if (mounted) setApplications(Array.isArray(list) ? list : []); })
-      .catch(() => {});
-    return () => { mounted = false };
+    const applicationsQuery = query(
+      collection(firebaseDb, 'applications')
+    );
+
+    const unsubscribe = onSnapshot(applicationsQuery, async (snapshot) => {
+      console.log('Applications fetched:', snapshot.docs.length);
+      
+      // Fetch user data for each application
+      const applicationsWithUsers = await Promise.all(
+        snapshot.docs.map(async (doc) => {
+          const appData = doc.data();
+          console.log('Application data:', {
+            id: doc.id,
+            hasResume: !!appData.resumeData,
+            resumeName: appData.resumeName,
+            resumeDataLength: appData.resumeData?.length
+          });
+          
+          let userName = 'Unknown User';
+          
+          // Fetch user name from users collection
+          if (appData.userId) {
+            try {
+              const userQuery = query(
+                collection(firebaseDb, 'users'),
+                where('__name__', '==', appData.userId)
+              );
+              const userSnapshot = await new Promise((resolve) => {
+                const unsub = onSnapshot(userQuery, (snap) => {
+                  unsub();
+                  resolve(snap);
+                });
+              });
+              
+              if (!userSnapshot.empty) {
+                const userData = userSnapshot.docs[0].data();
+                userName = `${userData.firstName || ''} ${userData.lastName || ''}`.trim() || userData.email || 'Unknown User';
+              }
+            } catch (error) {
+              console.error('Error fetching user:', error);
+            }
+          }
+          
+          return {
+            id: doc.id,
+            ...appData,
+            userName,
+            date: appData.createdAt || appData.date || new Date().toISOString()
+          };
+        })
+      );
+
+      const sortedApplications = applicationsWithUsers.sort((a, b) => {
+        const dateA = new Date(a.createdAt || a.date || 0);
+        const dateB = new Date(b.createdAt || b.date || 0);
+        return dateB - dateA;
+      });
+      
+      setApplications(sortedApplications);
+      setLoading(false);
+    }, (error) => {
+      console.error('Error fetching applications:', error);
+      setLoading(false);
+    });
+
+    return () => unsubscribe();
   }, []);
 
   const handleExport = () => {
@@ -57,9 +104,9 @@ export default function ReportsPage() {
 
   // Generate CSV content from report data
   const generateCSV = (rows) => {
-    const headers = ['Application ID', 'Job Title', 'Company', 'Status', 'Date', 'Resume Name'];
+    const headers = ['Student Name', 'Job Title', 'Company', 'Status', 'Date', 'Resume Name'];
     const csvRows = rows.map(a => [
-      a.id,
+      quote(a.userName || 'Unknown'),
       quote(a.jobTitle),
       quote(a.company),
       a.status,
@@ -75,13 +122,49 @@ export default function ReportsPage() {
   };
 
   const handleDownloadResume = (row) => {
-    if (!row?.resumeData) return;
-    const a = document.createElement('a');
-    a.href = row.resumeData; // data URL
-    a.download = row.resumeName || `resume-${row.id}.pdf`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+    if (!row?.resumeData) {
+      alert('No resume available for this application');
+      return;
+    }
+    
+    try {
+      // Extract base64 data from data URL (format: data:application/pdf;base64,xxxxx)
+      const base64Data = row.resumeData;
+      
+      // Check if it's a valid data URL
+      if (!base64Data.startsWith('data:')) {
+        alert('Invalid resume format');
+        return;
+      }
+      
+      // Split to get the base64 part
+      const [header, data] = base64Data.split(',');
+      const mimeType = header.match(/:(.*?);/)?.[1] || 'application/pdf';
+      
+      // Convert base64 to binary
+      const byteCharacters = atob(data);
+      const byteNumbers = new Array(byteCharacters.length);
+      for (let i = 0; i < byteCharacters.length; i++) {
+        byteNumbers[i] = byteCharacters.charCodeAt(i);
+      }
+      const byteArray = new Uint8Array(byteNumbers);
+      const blob = new Blob([byteArray], { type: mimeType });
+      
+      // Create download link
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = row.resumeName || `resume-${row.userName || 'applicant'}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      
+      // Clean up
+      setTimeout(() => URL.revokeObjectURL(url), 100);
+    } catch (error) {
+      console.error('Error downloading resume:', error);
+      alert('Failed to download resume. The file may be corrupted.');
+    }
   };
 
   return (
@@ -104,7 +187,7 @@ export default function ReportsPage() {
           <table className={styles.table}>
             <thead>
               <tr>
-                <th>ID</th>
+                <th>Student Name</th>
                 <th>Job Title</th>
                 <th>Company</th>
                 <th>Status</th>
@@ -117,11 +200,11 @@ export default function ReportsPage() {
               {applications.length > 0 ? (
                 applications.map((row) => (
                   <tr key={row.id}>
-                    <td>{row.id}</td>
+                    <td>{row.userName || 'Unknown User'}</td>
                     <td>{row.jobTitle}</td>
                     <td>{row.company}</td>
                     <td>{row.status}</td>
-                    <td>{row.date}</td>
+                    <td>{new Date(row.date).toLocaleDateString()}</td>
                     <td>{row.resumeName ? row.resumeName : '—'}</td>
                     <td>
                       <button 
@@ -130,13 +213,21 @@ export default function ReportsPage() {
                       >
                         View
                       </button>
-                      <button 
-                        className={styles.downloadButton}
-                        onClick={() => handleDownloadResume(row)}
-                        disabled={!row.resumeData}
-                      >
-                        Download Resume
-                      </button>
+                      {row.resumeData ? (
+                        <button 
+                          className={styles.downloadButton}
+                          onClick={() => handleDownloadResume(row)}
+                          title="Download Resume"
+                        >
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" style={{ marginRight: '4px', verticalAlign: 'middle' }}>
+                            <path d="M12 15L12 3M12 15L8 11M12 15L16 11" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+                            <path d="M3 15L3 18C3 19.6569 4.34315 21 6 21L18 21C19.6569 21 21 19.6569 21 18L21 15" stroke="currentColor" strokeWidth="2" strokeLinecap="round"/>
+                          </svg>
+                          Download Resume
+                        </button>
+                      ) : (
+                        <span className={styles.noResume}>No Resume</span>
+                      )}
                     </td>
                   </tr>
                 ))
@@ -156,15 +247,25 @@ export default function ReportsPage() {
             <div className={styles.modalCard} onClick={(e) => e.stopPropagation()}>
               <div className={styles.modalHeader}>Application #{viewRow.id}</div>
               <div className={styles.modalBody}>
+                <div><strong>Student:</strong> {viewRow.userName || 'Unknown User'}</div>
                 <div><strong>Job:</strong> {viewRow.jobTitle}</div>
                 <div><strong>Company:</strong> {viewRow.company}</div>
                 <div><strong>Status:</strong> {viewRow.status}</div>
-                <div><strong>Date:</strong> {viewRow.date}</div>
+                <div><strong>Date:</strong> {new Date(viewRow.date).toLocaleDateString()}</div>
                 <div><strong>Resume:</strong> {viewRow.resumeName || '—'}</div>
+                {viewRow.resumeData && (
+                  <div style={{ marginTop: '8px', color: '#16a34a', fontSize: '0.875rem' }}>
+                    ✓ Resume file available ({(viewRow.resumeData.length * 3 / 4 / 1024 / 1024).toFixed(2)} MB)
+                  </div>
+                )}
               </div>
               <div className={styles.modalActions}>
                 <button className={styles.btnBase} onClick={() => setViewRow(null)}>Close</button>
-                <button className={`${styles.btnBase} ${styles.btnPrimary}`} onClick={() => { handleDownloadResume(viewRow); }}>Download Resume</button>
+                {viewRow.resumeData ? (
+                  <button className={`${styles.btnBase} ${styles.btnPrimary}`} onClick={() => { handleDownloadResume(viewRow); }}>Download Resume</button>
+                ) : (
+                  <button className={`${styles.btnBase}`} disabled style={{ opacity: 0.5, cursor: 'not-allowed' }}>No Resume Available</button>
+                )}
               </div>
             </div>
           </div>

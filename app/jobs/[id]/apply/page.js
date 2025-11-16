@@ -32,10 +32,23 @@ export default function JobApply({ params }) {
     setError(null);
 
     const send = (resumeName, resumeData) => {
+      const applicationData = {
+        jobId: String(id),
+        jobTitle,
+        company,
+        status: 'Applied'
+      };
+      
+      // Add resume data if available
+      if (resumeName && resumeData) {
+        applicationData.resumeName = resumeName;
+        applicationData.resumeData = resumeData;
+      }
+      
       fetch('/api/applications', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ jobId: Number(id), jobTitle, company, status: 'Applied', resumeName, resumeData })
+        body: JSON.stringify(applicationData)
       })
         .then(r => r.json())
         .then(() => {

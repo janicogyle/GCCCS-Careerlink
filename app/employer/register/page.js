@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { createUserWithEmailAndPassword, updateProfile } from 'firebase/auth';
+import { createUserWithEmailAndPassword, updateProfile, sendEmailVerification } from 'firebase/auth';
 import { firebaseAuth } from '../../../lib/firebaseClient';
 import Link from 'next/link';
 import styles from './register.module.css';
@@ -10,6 +10,8 @@ import { getAuthConfig, getNavConfig, getValidationConfig } from '../../../utils
 
 export default function EmployerRegister() {
   const [currentStep, setCurrentStep] = useState(1);
+  const [verificationSent, setVerificationSent] = useState(false);
+  const [registeredEmail, setRegisteredEmail] = useState('');
   const [formData, setFormData] = useState({
     companyName: '',
     contactFirstName: '',
@@ -134,7 +136,9 @@ export default function EmployerRegister() {
       const cred = await createUserWithEmailAndPassword(firebaseAuth, formData.email, formData.password);
       const fullName = `${formData.contactFirstName} ${formData.contactLastName}`.trim();
       await updateProfile(cred.user, { displayName: fullName });
-      const idToken = await cred.user.getIdToken();
+      
+      // Send email verification
+      await sendEmailVerification(cred.user);
       
       // Create employer profile
       const employerProfile = {
@@ -148,19 +152,54 @@ export default function EmployerRegister() {
         companyWebsite: formData.companyWebsite,
         industry: formData.industry,
         companySize: formData.companySize,
+        emailVerified: false,
+        createdAt: new Date().toISOString()
       };
 
+      const idToken = await cred.user.getIdToken();
       await fetch('/api/auth/session', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ idToken, profile: employerProfile })
       });
       
-      window.location.href = '/dashboard/employer';
+      // Show verification success screen
+      setRegisteredEmail(formData.email);
+      setVerificationSent(true);
     } catch (error) {
       setErrors({ general: error.message || 'Registration failed' });
     }
   };
+
+  // Show verification success screen
+  if (verificationSent) {
+    return (
+      <div className={styles.registerPage}>
+        <div className={styles.registerContainer}>
+          <div className={styles.verificationCard}>
+            <div className={styles.verificationIcon}>
+              <svg width="80" height="80" viewBox="0 0 80 80" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <circle cx="40" cy="40" r="38" stroke="#10b981" strokeWidth="4"/>
+                <path d="M25 40L35 50L55 30" stroke="#10b981" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round"/>
+                <circle cx="40" cy="40" r="30" stroke="#10b981" strokeWidth="2" strokeDasharray="4 4"/>
+              </svg>
+            </div>
+            <h1 className={styles.verificationTitle}>Verify Your Email</h1>
+            <p className={styles.verificationText}>
+              We've sent a verification email to
+            </p>
+            <p className={styles.verificationEmail}>{registeredEmail}</p>
+            <p className={styles.verificationInstructions}>
+              Please check your inbox and click the verification link to activate your account.
+            </p>
+            <Link href="/employer/login" className={styles.verificationButton}>
+              Go to Login
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={styles.registerPage}>
@@ -184,9 +223,7 @@ export default function EmployerRegister() {
                 <span className={styles.stepLabel}>Contact & Account</span>
               </div>
             </div>
-          </div>
-
-          {currentStep === 1 ? (
+          </div>          {currentStep === 1 ? (
             <form className={styles.registerForm} onSubmit={(e) => { e.preventDefault(); handleNextStep(); }}>
               {/* Company Information */}
               <div className={styles.sectionHeader}>

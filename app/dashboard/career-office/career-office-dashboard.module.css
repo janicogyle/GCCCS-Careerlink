@@ -543,3 +543,10 @@
     font-size: 0.9rem;
   }
 }
+
+.emptyState {
+  text-align: center;
+  padding: 2rem;
+  color: #6c757d;
+  font-size: 0.95rem;
+}

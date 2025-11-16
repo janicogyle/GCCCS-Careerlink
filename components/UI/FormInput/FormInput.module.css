@@ -20,6 +20,40 @@
   position: relative;
 }
 
+.passwordInput {
+  padding-right: 3rem;
+}
+
+.passwordToggle {
+  position: absolute;
+  right: 0.75rem;
+  top: 50%;
+  transform: translateY(-50%);
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 0.25rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--gray-500);
+  transition: color 0.2s ease;
+}
+
+.passwordToggle:hover {
+  color: var(--gray-700);
+}
+
+.passwordToggle:focus {
+  outline: none;
+  color: var(--primary);
+}
+
+.passwordToggle svg {
+  width: 20px;
+  height: 20px;
+}
+
 .input, .select, .textarea {
   width: 100%;
   padding: 0.75rem 1rem;

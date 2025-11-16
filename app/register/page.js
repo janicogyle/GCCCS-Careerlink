@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { createUserWithEmailAndPassword, updateProfile } from 'firebase/auth';
+import { createUserWithEmailAndPassword, updateProfile, sendEmailVerification } from 'firebase/auth';
 import { firebaseAuth } from '../../lib/firebaseClient';
 import Link from 'next/link';
 import Image from 'next/image';
@@ -20,6 +20,7 @@ export default function Register() {
   });
 
   const [errors, setErrors] = useState({});
+  const [verificationSent, setVerificationSent] = useState(false);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -85,17 +86,75 @@ export default function Register() {
       const cred = await createUserWithEmailAndPassword(firebaseAuth, formData.email, formData.password);
       const fullName = `${formData.firstName} ${formData.lastName}`.trim();
       await updateProfile(cred.user, { displayName: fullName });
+      
+      // Send email verification
+      await sendEmailVerification(cred.user);
+      
       const idToken = await cred.user.getIdToken();
-      await fetch('/api/auth/session', {
+      
+      const sessionResponse = await fetch('/api/auth/session', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ idToken, profile: { firstName: formData.firstName, lastName: formData.lastName, email: formData.email, role } })
       });
-      window.location.href = navConfig.dashboardRedirects[role];
+
+      if (!sessionResponse.ok) {
+        throw new Error('Failed to create session. Please try logging in.');
+      }
+
+      // Show verification message instead of redirecting
+      setVerificationSent(true);
     } catch (error) {
-      setErrors({ general: error.message || 'Registration failed' });
+      console.error('Registration error:', error);
+      let errorMessage = 'Registration failed. Please try again.';
+      
+      if (error.code === 'auth/email-already-in-use') {
+        errorMessage = 'This email is already registered. Please login instead.';
+      } else if (error.code === 'auth/invalid-email') {
+        errorMessage = 'Invalid email address format.';
+      } else if (error.code === 'auth/weak-password') {
+        errorMessage = 'Password is too weak. Please use at least 6 characters.';
+      } else if (error.code === 'auth/network-request-failed') {
+        errorMessage = 'Network error. Please check your internet connection.';
+      } else if (error.message) {
+        errorMessage = error.message;
+      }
+      
+      setErrors({ general: errorMessage });
     }
   };
+
+  // Show verification success message
+  if (verificationSent) {
+    return (
+      <div className={styles.registerPage}>
+        <div className={styles.registerContainer}>
+          <div className={styles.registerCard}>
+            <div className={styles.successMessage}>
+              <div className={styles.successIcon}>
+                <svg width="60" height="60" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
+                  <polyline points="22 4 12 14.01 9 11.01"/>
+                </svg>
+              </div>
+              <h1 className={styles.successTitle}>Verify Your Email</h1>
+              <p className={styles.successText}>
+                We've sent a verification email to <strong>{formData.email}</strong>
+              </p>
+              <p className={styles.successText}>
+                Please check your inbox and click the verification link to activate your account.
+              </p>
+              <div className={styles.successActions}>
+                <Link href="/login">
+                  <Button variant="primary">Go to Login</Button>
+                </Link>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={styles.registerPage}>
@@ -164,19 +223,6 @@ export default function Register() {
               onChange={handleChange}
               required
               error={errors.confirmPassword}
-            />
-
-            <FormSelect
-              label="I am a"
-              id="role"
-              name="role"
-              value={formData.role}
-              onChange={handleChange}
-              options={[
-                { value: 'student', label: 'Student' },
-                { value: 'alumni', label: 'Alumni' },
-              ]}
-              required
             />
 
             <Button type="submit" variant="primary" fullWidth>

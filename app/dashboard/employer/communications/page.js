@@ -1,6 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { collection, query, where, onSnapshot, orderBy, addDoc, updateDoc, doc } from 'firebase/firestore';
+import { firebaseDb, firebaseAuth } from '@/lib/firebaseClient';
 import DashboardLayout from '@/components/Dashboard/DashboardLayout';
 import styles from './communications.module.css';
 
@@ -8,96 +10,109 @@ export default function EmployerCommunications() {
   const [activeTab, setActiveTab] = useState('messages');
   const [selectedMessage, setSelectedMessage] = useState(null);
   const [showComposeModal, setShowComposeModal] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [currentUserId, setCurrentUserId] = useState(null);
 
-  const [messages, setMessages] = useState([
-    {
-      id: 1,
-      from: 'Career Office',
-      fromEmail: 'career@gc.edu',
-      subject: 'New Job Posting Guidelines',
-      preview: 'We have updated our job posting guidelines to better serve both employers and students...',
-      content: 'Dear Employer,\n\nWe have updated our job posting guidelines to better serve both employers and students. Please review the new requirements:\n\n1. All job postings must include clear salary ranges\n2. Remote work options should be clearly specified\n3. Required qualifications vs preferred qualifications should be distinguished\n\nThank you for your cooperation.\n\nBest regards,\nCareer Services Team',
-      date: '2023-10-18',
-      time: '10:30 AM',
-      read: false,
-      type: 'announcement'
-    },
-    {
-      id: 2,
-      from: 'John Smith',
-      fromEmail: 'john.smith@email.com',
-      subject: 'Thank you for the interview opportunity',
-      preview: 'I wanted to thank you for taking the time to interview me for the Software Engineer position...',
-      content: 'Dear Hiring Manager,\n\nI wanted to thank you for taking the time to interview me for the Software Engineer position yesterday. I really enjoyed our conversation about the technical challenges your team is working on.\n\nI am very excited about the opportunity to contribute to your projects and would love to be part of your team. Please let me know if you need any additional information from me.\n\nLooking forward to hearing from you.\n\nBest regards,\nJohn Smith',
-      date: '2023-10-17',
-      time: '2:15 PM',
-      read: true,
-      type: 'candidate'
-    },
-    {
-      id: 3,
-      from: 'Career Office',
-      fromEmail: 'career@gc.edu',
-      subject: 'Upcoming Career Fair - October 25th',
-      preview: 'We are excited to invite you to participate in our upcoming career fair on October 25th...',
-      content: 'Dear Partner Employer,\n\nWe are excited to invite you to participate in our upcoming career fair on October 25th from 10 AM to 4 PM in the Student Center.\n\nThis is a great opportunity to:\n- Meet talented students and recent graduates\n- Promote your company brand\n- Conduct on-the-spot interviews\n- Network with other employers\n\nPlease confirm your participation by October 20th.\n\nBest regards,\nCareer Services Team',
-      date: '2023-10-15',
-      time: '9:00 AM',
-      read: true,
-      type: 'announcement'
-    },
-    {
-      id: 4,
-      from: 'Maria Garcia',
-      fromEmail: 'maria.garcia@email.com',
-      subject: 'Question about UX Designer position',
-      preview: 'I have a question about the remote work policy for the UX Designer position...',
-      content: 'Hello,\n\nI am very interested in the UX Designer position posted on your company page. I have a question about the remote work policy mentioned in the job description.\n\nWould it be possible to work remotely 2-3 days per week, or is it strictly on-site? I am currently located about an hour away and would like to understand the flexibility.\n\nThank you for your time.\n\nBest regards,\nMaria Garcia',
-      date: '2023-10-14',
-      time: '4:45 PM',
-      read: false,
-      type: 'candidate'
-    }
-  ]);
+  const [messages, setMessages] = useState([]);
+  const [notifications, setNotifications] = useState([]);
 
-  const [notifications, setNotifications] = useState([
-    {
-      id: 1,
-      title: 'New Application Received',
-      message: 'David Chen applied for Senior Software Engineer position',
-      date: '2023-10-18',
-      time: '11:45 AM',
-      read: false,
-      type: 'application'
-    },
-    {
-      id: 2,
-      title: 'Interview Reminder',
-      message: 'Scheduled interview with Sarah Johnson tomorrow at 2:00 PM',
-      date: '2023-10-17',
-      time: '5:00 PM',
-      read: true,
-      type: 'interview'
-    },
-    {
-      id: 3,
-      title: 'Job Posting Expiring Soon',
-      message: 'Marketing Intern position expires in 3 days',
-      date: '2023-10-16',
-      time: '9:00 AM',
-      read: true,
-      type: 'job'
-    },
-    {
-      id: 4,
-      title: 'Application Status Update',
-      message: 'Michael Brown\'s application status changed to Rejected',
-      date: '2023-10-15',
-      time: '3:30 PM',
-      read: true,
-      type: 'application'
+  // Get current user
+  useEffect(() => {
+    const unsubscribe = firebaseAuth?.onAuthStateChanged((user) => {
+      if (user) {
+        setCurrentUserId(user.uid);
+      }
+    });
+    return () => unsubscribe?.();
+  }, []);
+
+  // Fetch messages from Firebase
+  useEffect(() => {
+    if (!firebaseDb || !currentUserId) {
+      setLoading(false);
+      return;
     }
-  ]);
+
+    const messagesQuery = query(
+      collection(firebaseDb, 'messages'),
+      where('recipientId', '==', currentUserId)
+    );
+
+    const unsubscribe = onSnapshot(messagesQuery, (snapshot) => {
+      const messagesData = snapshot.docs.map(doc => ({
+        id: doc.id,
+        ...doc.data()
+      })).sort((a, b) => {
+        const dateA = new Date(a.createdAt || a.date || 0);
+        const dateB = new Date(b.createdAt || b.date || 0);
+        return dateB - dateA;
+      });
+      
+      setMessages(messagesData);
+      setLoading(false);
+    }, (error) => {
+      console.error('Error fetching messages:', error);
+      setLoading(false);
+    });
+
+    return () => unsubscribe();
+  }, [currentUserId]);
+
+  // Fetch notifications from Firebase (using applications for now)
+  useEffect(() => {
+    if (!firebaseDb || !currentUserId) return;
+
+    // Get applications for employer's jobs to create notifications
+    const applicationsQuery = query(
+      collection(firebaseDb, 'applications')
+    );
+
+    const unsubscribe = onSnapshot(applicationsQuery, async (snapshot) => {
+      const notificationsData = [];
+      
+      for (const appDoc of snapshot.docs) {
+        const appData = appDoc.data();
+        
+        // Fetch job to check if it belongs to this employer
+        const jobQuery = query(
+          collection(firebaseDb, 'jobs'),
+          where('__name__', '==', appData.jobId)
+        );
+        
+        const jobSnapshot = await new Promise((resolve) => {
+          const unsub = onSnapshot(jobQuery, (snap) => {
+            unsub();
+            resolve(snap);
+          });
+        });
+
+        if (!jobSnapshot.empty) {
+          const jobData = jobSnapshot.docs[0].data();
+          
+          // Only include if job belongs to this employer
+          if (jobData.employerId === currentUserId || jobData.createdBy === currentUserId) {
+            notificationsData.push({
+              id: appDoc.id,
+              title: 'New Application Received',
+              message: `${appData.applicantName || 'Someone'} applied for ${jobData.title}`,
+              date: appData.createdAt?.split('T')[0] || new Date().toISOString().split('T')[0],
+              time: appData.createdAt?.split('T')[1]?.substring(0, 5) || '00:00',
+              read: appData.notificationRead || false,
+              type: 'application'
+            });
+          }
+        }
+      }
+      
+      setNotifications(notificationsData.sort((a, b) => {
+        const dateA = new Date(`${a.date} ${a.time}`);
+        const dateB = new Date(`${b.date} ${b.time}`);
+        return dateB - dateA;
+      }));
+    });
+
+    return () => unsubscribe();
+  }, [currentUserId]);
 
   const [composeData, setComposeData] = useState({
     to: '',
@@ -108,27 +123,54 @@ export default function EmployerCommunications() {
   const unreadMessages = messages.filter(msg => !msg.read).length;
   const unreadNotifications = notifications.filter(notif => !notif.read).length;
 
-  const handleMessageClick = (message) => {
+  const handleMessageClick = async (message) => {
     setSelectedMessage(message);
-    if (!message.read) {
-      setMessages(prev => prev.map(msg => 
-        msg.id === message.id ? { ...msg, read: true } : msg
-      ));
+    if (!message.read && firebaseDb) {
+      try {
+        const messageRef = doc(firebaseDb, 'messages', message.id);
+        await updateDoc(messageRef, { read: true });
+      } catch (error) {
+        console.error('Error marking message as read:', error);
+      }
     }
   };
 
-  const handleNotificationClick = (notificationId) => {
-    setNotifications(prev => prev.map(notif => 
-      notif.id === notificationId ? { ...notif, read: true } : notif
-    ));
+  const handleNotificationClick = async (notificationId) => {
+    if (firebaseDb) {
+      try {
+        const notifRef = doc(firebaseDb, 'applications', notificationId);
+        await updateDoc(notifRef, { notificationRead: true });
+      } catch (error) {
+        console.error('Error marking notification as read:', error);
+      }
+    }
   };
 
-  const handleComposeSubmit = (e) => {
+  const handleComposeSubmit = async (e) => {
     e.preventDefault();
-    // Here you would typically send the message
-    console.log('Sending message:', composeData);
-    setComposeData({ to: '', subject: '', message: '' });
-    setShowComposeModal(false);
+    if (!firebaseDb || !currentUserId) return;
+    
+    try {
+      await addDoc(collection(firebaseDb, 'messages'), {
+        senderId: currentUserId,
+        recipientId: composeData.to,
+        subject: composeData.subject,
+        content: composeData.message,
+        preview: composeData.message.substring(0, 100) + '...',
+        from: 'Employer',
+        fromEmail: firebaseAuth?.currentUser?.email || '',
+        type: 'employer',
+        read: false,
+        createdAt: new Date().toISOString(),
+        date: new Date().toISOString().split('T')[0],
+        time: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
+      });
+      
+      setComposeData({ to: '', subject: '', message: '' });
+      setShowComposeModal(false);
+    } catch (error) {
+      console.error('Error sending message:', error);
+    }
   };
 
   const getMessageTypeIcon = (type) => {
@@ -234,7 +276,20 @@ export default function EmployerCommunications() {
             <div className={styles.messagesLayout}>
               {/* Messages List */}
               <div className={styles.messagesList}>
-                {messages.map(message => (
+                {loading ? (
+                  <div className={styles.loadingState}>
+                    <p>Loading messages...</p>
+                  </div>
+                ) : messages.length === 0 ? (
+                  <div className={styles.emptyState}>
+                    <svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+                      <rect x="6" y="12" width="36" height="24" rx="2" stroke="currentColor" strokeWidth="2"/>
+                      <path d="M6 15L24 27L42 15" stroke="currentColor" strokeWidth="2"/>
+                    </svg>
+                    <p>No messages yet</p>
+                  </div>
+                ) : (
+                  messages.map(message => (
                   <div 
                     key={message.id} 
                     className={`${styles.messageItem} ${!message.read ? styles.unread : ''} ${selectedMessage?.id === message.id ? styles.selected : ''}`}
@@ -253,7 +308,8 @@ export default function EmployerCommunications() {
                     </div>
                     {!message.read && <div className={styles.unreadDot}></div>}
                   </div>
-                ))}
+                ))
+                )}
               </div>
 
               {/* Message Detail */}
@@ -301,7 +357,20 @@ export default function EmployerCommunications() {
 
           {activeTab === 'notifications' && (
             <div className={styles.notificationsList}>
-              {notifications.map(notification => (
+              {loading ? (
+                <div className={styles.loadingState}>
+                  <p>Loading notifications...</p>
+                </div>
+              ) : notifications.length === 0 ? (
+                <div className={styles.emptyState}>
+                  <svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <circle cx="24" cy="24" r="18" stroke="currentColor" strokeWidth="2"/>
+                    <path d="M24 18V24L28 28" stroke="currentColor" strokeWidth="2"/>
+                  </svg>
+                  <p>No notifications yet</p>
+                </div>
+              ) : (
+                notifications.map(notification => (
                 <div 
                   key={notification.id} 
                   className={`${styles.notificationItem} ${!notification.read ? styles.unread : ''}`}
@@ -317,7 +386,8 @@ export default function EmployerCommunications() {
                   </div>
                   {!notification.read && <div className={styles.unreadDot}></div>}
                 </div>
-              ))}
+              ))
+              )}
             </div>
           )}
         </div>

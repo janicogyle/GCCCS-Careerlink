@@ -53,6 +53,17 @@
   gap: 0rem;
 }
 
+.errorMessage {
+  background: #fee;
+  border: 1px solid #fcc;
+  color: #c33;
+  padding: 1rem;
+  border-radius: 8px;
+  text-align: center;
+  font-size: 0.9rem;
+  margin-bottom: 1rem;
+}
+
 .forgotPassword {
   display: flex;
   justify-content: flex-end;
@@ -88,6 +99,14 @@
 .studentLink a:hover {
   color: var(--primary);
   text-decoration: underline;
+}
+
+.backLink {
+  display: inline-block;
+  margin-top: 1rem;
+  color: #666 !important;
+  font-weight: 400 !important;
+  font-size: 0.9rem;
 }
 
 /* Responsive styles */

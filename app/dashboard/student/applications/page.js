@@ -1,6 +1,8 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { collection, query, where, onSnapshot } from 'firebase/firestore';
+import { firebaseDb, firebaseAuth } from '@/lib/firebaseClient';
 import DashboardLayout from '@/components/Dashboard/DashboardLayout';
 import styles from './applications.module.css';
 
@@ -8,22 +10,69 @@ export default function ApplicationsPage() {
   const [applications, setApplications] = useState([]);
   const [viewApp, setViewApp] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [currentUserId, setCurrentUserId] = useState(null);
 
-  // Fetch persisted applications
+  // Get current user ID
   useEffect(() => {
-    let mounted = true;
-    fetch('/api/applications')
-      .then(r => r.json())
-      .then(data => { 
-        if (mounted) {
-          // Handle both array and object responses
-          const apps = Array.isArray(data) ? data : (data?.data || []);
-          setApplications(apps);
-        }
-      })
-      .catch(() => {});
-    return () => { mounted = false };
+    const unsubscribe = firebaseAuth.onAuthStateChanged(user => {
+      if (user) {
+        setCurrentUserId(user.uid);
+      } else {
+        setCurrentUserId(null);
+        setLoading(false);
+      }
+    });
+    return () => unsubscribe();
   }, []);
+
+  // Real-time applications listener
+  useEffect(() => {
+    if (!firebaseDb || !currentUserId) {
+      if (!currentUserId && !loading) {
+        setLoading(false);
+      }
+      return;
+    }
+
+    try {
+      const applicationsQuery = query(
+        collection(firebaseDb, 'applications'),
+        where('userId', '==', currentUserId)
+      );
+
+      const unsubscribe = onSnapshot(
+        applicationsQuery,
+        (snapshot) => {
+          const appsData = snapshot.docs
+            .map(doc => ({
+              id: doc.id,
+              ...doc.data()
+            }))
+            .sort((a, b) => {
+              const dateA = a.createdAt ? new Date(a.createdAt) : new Date(0);
+              const dateB = b.createdAt ? new Date(b.createdAt) : new Date(0);
+              return dateB - dateA;
+            });
+          setApplications(appsData);
+          setLoading(false);
+          setError(null);
+        },
+        (err) => {
+          console.error('Error fetching applications:', err);
+          setError('Failed to load applications. Please try again.');
+          setLoading(false);
+        }
+      );
+
+      return () => unsubscribe();
+    } catch (err) {
+      console.error('Error setting up applications listener:', err);
+      setError('Failed to initialize applications. Please refresh the page.');
+      setLoading(false);
+    }
+  }, [currentUserId]);
 
   // Filter states
   const [statusFilter, setStatusFilter] = useState('All');

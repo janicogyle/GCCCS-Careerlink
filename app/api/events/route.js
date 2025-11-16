@@ -28,11 +28,11 @@ export async function GET(request) {
     const limit = Math.min(parseInt(searchParams.get('limit') || '50'), 100);
     const cursor = searchParams.get('cursor');
     
-    let query = adminDb.collection('events').orderBy('date', 'desc');
+    let query = adminDb.collection('events');
     
     // Filter by status if provided
     if (status) {
-      query = adminDb.collection('events').where('status', '==', status).orderBy('date', 'desc');
+      query = adminDb.collection('events').where('status', '==', status);
     }
     
     // Apply cursor for pagination
